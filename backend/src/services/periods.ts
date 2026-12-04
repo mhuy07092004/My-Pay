@@ -6,6 +6,7 @@ import {
   type PeriodInput,
   type PeriodTotalsDto,
   type RateSnapshot,
+  type ActualMinutesDto,
   type RawPeriodDto,
   type ReportPeriod,
   type ShiftDto,
@@ -127,6 +128,7 @@ export function rawPeriodFromRows(period: Row, shiftRows: Row[]): RawPeriodDto {
     paymentDate: period.payment_date ?? period.end_date,
     payCycle: period.pay_cycle,
     actualCents: period.actual_net_cents ?? null,
+    actualMinutes: (period.actual_minutes ?? null) as ActualMinutesDto,
     shifts,
   }
 }
@@ -164,6 +166,7 @@ export async function loadBootstrap(db: Db, user: { id: string; email?: string }
       lastName: profile?.last_name ?? '',
       email: user.email ?? '',
       state: profile?.state ?? 'NSW',
+      yearStart: profile?.year_start === 'calendar' ? 'calendar' : 'financial',
     },
     taxProfile: taxProfileFromRow(check(taxRes)),
     jobs: (check(jobsRes) ?? []).map(jobFromRow),

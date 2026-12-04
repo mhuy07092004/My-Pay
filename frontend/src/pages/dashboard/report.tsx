@@ -1,190 +1,174 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router-dom'
+import type { HourKind } from '@my-pay/engine'
 import { Card } from '../../../components/card/card'
+import { DateRangePicker } from '../../../components/date_range_picker/date_range_picker'
 import { PageHeader } from '../../../components/layout/page_header'
-import { IncomeChart } from '../../../components/report/income_chart'
 import { LoadError } from '../../../components/skeleton/load_error'
 import { LoadingRegion } from '../../../components/skeleton/skeleton'
-import { Tabs } from '../../../components/tabs/tabs'
 import { usePayData } from '../../context/PayDataContext'
 import { useTimesheet } from '../../context/TimesheetContext'
-import { HTML_LANG, isAppLanguage } from '../../i18n/config'
+import { jobColorMap, startOfMonth } from '../../lib/calendar'
 import { toReportContext } from '../../lib/pay'
+import { SUMMARY_KINDS } from '../../lib/pay'
+import { summarizeRangeFromPeriods } from '../../lib/report'
 import {
-  REPORT_RANGES,
-  reportFromPeriods,
-  type DateSpan,
-  type IncomeSeries,
-  type ReportRange,
-} from '../../lib/report'
-import { formatMoney, startOfDay, toIsoDate } from '../../lib/timesheet'
+  formatMoney,
+  parseIsoDate,
+  startOfDay,
+  toIsoDate,
+  type DateRange,
+} from '../../lib/timesheet'
 
 const LIME = 'text-[#C8E664]'
 const NEUTRAL = 'text-[#F4F4F5]'
-const SOFT_RED = 'text-[#F0A8A8]'
 
-const EMPTY_SERIES: IncomeSeries = {
-  granularity: 'month',
-  points: [],
-  hasData: false,
-  windowStart: new Date(),
-  windowEnd: new Date(),
-}
-
-function formatHours(minutes: number): string {
+function formatWorkedHours(minutes: number): string {
   return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`
 }
 
+function parseRangeFromParams(params: URLSearchParams): DateRange | null {
+  const from = params.get('from')
+  const to = params.get('to')
+  if (!from || !to) return null
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) return null
+  if (from > to) return null
+  return { start: parseIsoDate(from), end: parseIsoDate(to) }
+}
+
 export function Report() {
-  const { t, i18n } = useTranslation()
+  const { t } = useTranslation()
+  const [searchParams, setSearchParams] = useSearchParams()
   const { periods, loading, error, retry } = useTimesheet()
-  const { taxContext, holidays } = usePayData()
-  const [range, setRange] = useState<ReportRange>('year')
-  const locale = isAppLanguage(i18n.language) ? HTML_LANG[i18n.language] : 'en'
-  const today = useMemo(() => toIsoDate(startOfDay(new Date())), [])
+  const { rates, taxContext, holidays } = usePayData()
+  const jobColors = useMemo(() => jobColorMap(rates), [rates])
 
-  const data = useMemo(() => {
+  const defaultRange = useMemo((): DateRange => {
+    const now = startOfDay(new Date())
+    const start = startOfMonth(now)
+    const end = new Date(now.getFullYear(), now.getMonth() + 1, 0)
+    return { start, end }
+  }, [])
+
+  const range = useMemo(
+    () => parseRangeFromParams(searchParams) ?? defaultRange,
+    [searchParams, defaultRange],
+  )
+
+  const fromIso = toIsoDate(range.start)
+  const toIso = toIsoDate(range.end)
+
+  const setRange = useCallback(
+    (next: DateRange) => {
+      const params = new URLSearchParams(searchParams)
+      params.set('from', toIsoDate(next.start))
+      params.set('to', toIsoDate(next.end))
+      setSearchParams(params, { replace: true })
+    },
+    [searchParams, setSearchParams],
+  )
+
+  const summary = useMemo(() => {
     if (loading || error) return null
-    return reportFromPeriods(periods, range, today, toReportContext(taxContext, holidays))
-  }, [loading, error, periods, range, today, taxContext, holidays])
+    return summarizeRangeFromPeriods(
+      periods,
+      fromIso,
+      toIso,
+      toReportContext(taxContext, holidays),
+    )
+  }, [loading, error, periods, fromIso, toIso, taxContext, holidays])
 
-  const series = data?.series ?? EMPTY_SERIES
-  const stats = data?.stats
-  const dayFmt = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' })
-  const span = (s: DateSpan) => `${dayFmt.format(s.start)} – ${dayFmt.format(s.end)}`
+  const jobRows = useMemo(() => {
+    if (!summary) return []
+    return Object.entries(summary.byJob)
+      .map(([jobId, row]) => ({
+        jobId,
+        name: rates.find((rate) => rate.id === jobId)?.name ?? jobId,
+        color: jobColors.get(jobId) ?? '#C8E664',
+        ...row,
+      }))
+      .sort((a, b) => a.name.localeCompare(b.name))
+  }, [summary, rates, jobColors])
+
   const none = '—'
   const text = (value: string) => (loading ? null : value)
-  const dollars = (amount: number) => text(formatMoney(amount))
-  const varianceSign = !stats ? '' : stats.variance > 0 ? '+' : stats.variance < 0 ? '−' : ''
 
   return (
     <>
       <PageHeader
         title={t('report.title')}
         actions={
-          <Tabs
-            stretch
-            ariaLabel={t('report.title')}
+          <DateRangePicker
             value={range}
             onChange={setRange}
-            items={REPORT_RANGES.map((value) => ({ value, label: t(`report.range.${value}`) }))}
+            maxDays={Number.POSITIVE_INFINITY}
+            allowSameDay
           />
         }
       />
 
       {error ? <LoadError onRetry={retry} /> : null}
 
-      {error ? null : <section className="rounded-xl border border-[#27272A] bg-[#18181B] p-4 sm:p-5">
-        <h2 className="mb-3 text-sm font-semibold text-[#A1A1AA]">
-          {t('report.chartTitle', { range: t(`report.range.${range}`) })}
-        </h2>
-        {loading ? (
-          <LoadingRegion label={t('common.loading')}>
-            <IncomeChart
-              loading
-              series={EMPTY_SERIES}
-              locale={locale}
-              labels={{
-                estimated: t('report.series.estimated'),
-                net: t('report.series.net'),
-                empty: t('report.empty'),
-              }}
-            />
-          </LoadingRegion>
-        ) : (
-          <IncomeChart
-            series={series}
-            locale={locale}
-            labels={{
-              estimated: t('report.series.estimated'),
-              net: t('report.series.net'),
-              empty: t('report.empty'),
-            }}
+      {error ? null : (
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4">
+          <Card
+            layout="responsive"
+            label={t('report.totalHours')}
+            value={summary ? text(formatWorkedHours(summary.minutes)) : text(none)}
+            valueClassName={NEUTRAL}
           />
-        )}
-      </section>}
+          <Card
+            layout="responsive"
+            label={t('report.estimatedGross')}
+            prefix={summary ? '$' : undefined}
+            value={summary ? text(formatMoney(summary.gross)) : text(none)}
+            valueClassName={LIME}
+          />
+        </div>
+      )}
 
-      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 sm:gap-4 xl:grid-cols-4">
-        <Card
-          layout="responsive"
-          label={t('report.stats.estimated')}
-          prefix={stats ? '$' : undefined}
-          value={stats ? dollars(stats.estimated) : text(none)}
-          valueClassName={LIME}
-          hint={stats ? t('report.stats.estimatedHint') : undefined}
-        />
-        <Card
-          layout="responsive"
-          label={t('report.stats.net')}
-          prefix={stats ? '$' : undefined}
-          value={stats ? dollars(stats.net) : text(none)}
-          valueClassName={LIME}
-          hint={stats ? t('report.stats.netHint') : undefined}
-        />
-        <Card
-          layout="responsive"
-          label={t('report.stats.variance')}
-          value={
-            stats
-              ? text(`${varianceSign}$ ${formatMoney(Math.abs(stats.variance))}`)
-              : text(none)
-          }
-          valueClassName={!stats || stats.variance === 0 ? NEUTRAL : stats.variance < 0 ? SOFT_RED : LIME}
-          hint={
-            stats
-              ? t('report.stats.varianceHint', {
-                  done: stats.periodsWithActual,
-                  total: stats.periodsTotal,
-                })
-              : undefined
-          }
-        />
-        <Card
-          layout="responsive"
-          label={t('report.stats.tax')}
-          prefix={stats ? '$' : undefined}
-          value={stats ? dollars(stats.tax) : text(none)}
-          valueClassName={NEUTRAL}
-          hint={stats ? t('report.stats.taxHint', { rate: stats.taxRatePct }) : undefined}
-        />
-        <Card
-          layout="responsive"
-          label={t('report.stats.hours')}
-          value={stats ? text(formatHours(stats.minutes)) : text(none)}
-          valueClassName={NEUTRAL}
-        />
-        <Card
-          layout="responsive"
-          label={t('report.stats.bestWeek')}
-          value={stats ? text(stats.bestWeek ? formatHours(stats.bestWeek.minutes) : none) : text(none)}
-          valueClassName={NEUTRAL}
-          hint={stats?.bestWeek ? span(stats.bestWeek) : undefined}
-        />
-        <Card
-          layout="responsive"
-          label={t('report.stats.highestFortnight')}
-          prefix={stats?.highestFortnight ? '$' : undefined}
-          value={
-            stats
-              ? text(stats.highestFortnight ? formatMoney(stats.highestFortnight.income) : none)
-              : text(none)
-          }
-          valueClassName={LIME}
-          hint={stats?.highestFortnight ? span(stats.highestFortnight) : undefined}
-        />
-        <Card
-          layout="responsive"
-          label={t('report.stats.lowestFortnight')}
-          prefix={stats?.lowestFortnight ? '$' : undefined}
-          value={
-            stats
-              ? text(stats.lowestFortnight ? formatMoney(stats.lowestFortnight.income) : none)
-              : text(none)
-          }
-          valueClassName={NEUTRAL}
-          hint={stats?.lowestFortnight ? span(stats.lowestFortnight) : undefined}
-        />
-      </div>
+      {error || loading ? null : (
+        <div className="mt-4 space-y-3">
+          {jobRows.length === 0 ? (
+            <p className="text-sm text-[#71717A]">{t('report.empty')}</p>
+          ) : (
+            jobRows.map((job) => (
+              <section
+                key={job.jobId}
+                className="rounded-xl border border-[#27272A] bg-[#18181B] p-4 sm:p-5"
+              >
+                <h2 className="flex items-center gap-2 text-base font-semibold text-[#F4F4F5]">
+                  <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: job.color }} />
+                  {job.name}
+                </h2>
+                <ul className="mt-3 space-y-1.5 text-sm">
+                  {SUMMARY_KINDS.filter((kind) => (job.byKind[kind] ?? 0) > 0).map((kind) => (
+                    <li key={kind} className="flex justify-between gap-3 text-[#A1A1AA]">
+                      <span>{t(`timesheet.summaryKind.${kind}`)}</span>
+                      <span className="tabular-nums text-[#F4F4F5]">
+                        {formatWorkedHours(job.byKind[kind as HourKind] ?? 0)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+                <p className="mt-4 flex justify-between border-t border-[#27272A] pt-3 text-sm">
+                  <span className="text-[#A1A1AA]">{t('report.jobTotal')}</span>
+                  <span className="font-semibold tabular-nums text-[#C8E664]">
+                    ${formatMoney(job.gross)}
+                  </span>
+                </p>
+              </section>
+            ))
+          )}
+        </div>
+      )}
+
+      {loading ? (
+        <LoadingRegion label={t('common.loading')}>
+          <div className="mt-4 h-24 rounded-xl border border-[#27272A] bg-[#18181B]" />
+        </LoadingRegion>
+      ) : null}
     </>
   )
 }

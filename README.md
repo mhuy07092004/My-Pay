@@ -59,8 +59,8 @@ Tax is computed with the **ATO PAYG withholding formulas** (Schedule 1, NAT 1004
 - ✍️ **Custom rates**: use your own hourly rates instead of presets.
 - 🎉 **Public holidays and overtime**: per-shift public holiday flag and overtime hours.
 - 🧮 **PAYG withholding engine**: scales 1, 2, 3, 5, 6, weekly, fortnightly and monthly cycles, study/training loans, tax offsets, half-up rounding on integer cents.
-- 📊 **Reports**: 1 month, 3 months, financial year (1 July) and calendar year, with estimated vs net charts.
-- ✅ **Actual vs estimate**: record what you actually received and compare it with the estimate.
+- 📊 **Reports**: pick any date range and see total hours, estimated gross, and a breakdown by job and hour category.
+- ✅ **Payslip reconcile**: enter hours by pay category and net received to compare with estimates.
 - 🔒 **Secure by design**: Supabase Auth, Postgres Row Level Security, and per-user JWT on every API request.
 - 🌏 **Bilingual UI**: English and Vietnamese.
 - 📱 **Responsive**: bottom tab bar on mobile, expanded sidebar on desktop.
@@ -332,8 +332,8 @@ Thuế được tính theo **công thức PAYG withholding của ATO** (Schedule
 - ✍️ **Rate tùy chỉnh**: tự nhập đơn giá thay vì dùng preset.
 - 🎉 **Ngày lễ và overtime**: đánh dấu public holiday và số giờ overtime cho từng ca.
 - 🧮 **Engine PAYG withholding**: scale 1, 2, 3, 5, 6, kỳ lương weekly, fortnightly, monthly, study/training loan, tax offset, tiền tính bằng cent và làm tròn half-up.
-- 📊 **Báo cáo**: 1 tháng, 3 tháng, năm tài chính (1/7), năm dương lịch, biểu đồ Estimated vs Net.
-- ✅ **So sánh thực nhận**: nhập số tiền thực nhận và so với số ước tính.
+- 📊 **Báo cáo**: chọn khoảng ngày bất kỳ, xem tổng giờ, thu nhập ước tính và chi tiết theo job và khung giờ.
+- ✅ **Đối chiếu payslip**: nhập giờ theo từng khung giờ và net thực nhận để so với ước tính.
 - 🔒 **Bảo mật**: Supabase Auth, Row Level Security, JWT của user trên mọi request API.
 - 🌏 **Giao diện song ngữ**: tiếng Anh và tiếng Việt.
 - 📱 **Responsive**: tab bar đáy trên mobile, sidebar mở rộng trên laptop.

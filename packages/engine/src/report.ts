@@ -8,11 +8,12 @@ import {
 } from './dates'
 import {
   computePeriod,
+  shiftKey,
   type JobTaxInfo,
   type PeriodInput,
   type TaxProfile,
 } from './period'
-import type { PublicHoliday } from './pay'
+import type { HourKind, PublicHoliday } from './pay'
 import type { CoeffSet } from './tax'
 
 export type ReportRange = 'month' | 'threeMonths' | 'annual' | 'year'
@@ -49,6 +50,82 @@ export type IncomeSeriesDto = {
 }
 
 export type SpanDto = { start: string; end: string }
+
+export type YearStartMode = 'calendar' | 'financial'
+
+/** First day of the stats cycle that contains `today`. */
+export function cycleStart(today: string, yearStart: YearStartMode): string {
+  const y = yearOfIso(today)
+  const m = monthIndexOfIso(today)
+  if (yearStart === 'calendar') return `${y}-01-01`
+  const fy = m >= 6 ? y : y - 1
+  return `${fy}-07-01`
+}
+
+export type JobRangeSummary = {
+  grossCents: number
+  minutes: number
+  byKind: Partial<Record<HourKind, number>>
+}
+
+export type RangeSummaryDto = {
+  grossCents: number
+  taxCents: number
+  minutes: number
+  byJob: Record<string, JobRangeSummary>
+}
+
+/** Gross, tax and minutes in [from, to], grouped by job and hour kind. */
+export function summarizeRange(
+  periods: ReportPeriod[],
+  from: string,
+  to: string,
+  ctx: ReportContext,
+): RangeSummaryDto {
+  const byJob: Record<string, JobRangeSummary> = {}
+  let grossCents = 0
+  let taxCents = 0
+  let minutes = 0
+
+  for (const p of periods) {
+    if (p.endDate < from || p.startDate > to) continue
+    const res = computePeriod(p, ctx.jobs, ctx.profile, ctx.coeffSets, {
+      from,
+      upTo: to,
+      holidays: ctx.holidays,
+    })
+    if (res.grossCents === 0 && res.minutes === 0) continue
+    grossCents += res.grossCents
+    taxCents += res.taxCents
+    minutes += res.minutes
+
+    for (const [jobId, job] of Object.entries(res.byJob)) {
+      let row = byJob[jobId]
+      if (!row) {
+        row = { grossCents: 0, minutes: 0, byKind: {} }
+        byJob[jobId] = row
+      }
+      row.grossCents += job.grossCents
+      row.minutes += job.minutes
+    }
+
+    for (const s of p.shifts) {
+      if (s.date < from || s.date > to) continue
+      const calc = res.byShift[shiftKey(s.date, s.part)]
+      if (!calc) continue
+      let row = byJob[s.jobId]
+      if (!row) {
+        row = { grossCents: 0, minutes: 0, byKind: {} }
+        byJob[s.jobId] = row
+      }
+      for (const line of calc.lines) {
+        row.byKind[line.kind] = (row.byKind[line.kind] ?? 0) + line.minutes
+      }
+    }
+  }
+
+  return { grossCents, taxCents, minutes, byJob }
+}
 
 export type ReportStatsDto = {
   /** Gross to date, calendar year (cents). */

@@ -12,6 +12,7 @@ describe('periodInputFromDto', () => {
       paymentDate: '2026-11-08',
       payCycle: 'weekly',
       actualCents: 100,
+      actualMinutes: null,
       shifts: [
         {
           date: '2026-11-02',

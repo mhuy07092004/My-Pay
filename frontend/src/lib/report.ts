@@ -10,13 +10,14 @@ import {
   type Period,
 } from './timesheet'
 import {
-  buildIncomeSeries as buildEngineSeries,
-  buildReportStats as buildEngineStats,
-  computePeriod,
-  type IncomeSeriesDto,
+  cycleStart as engineCycleStart,
+  summarizeRange as engineSummarizeRange,
+  type HourKind,
+  type RangeSummaryDto,
   type ReportContext,
-  type ReportStatsDto,
+  type YearStartMode,
 } from '@my-pay/engine'
+import type { YearStart } from './api'
 import { toReportPeriod } from './pay'
 
 export type ReportRange = 'month' | 'threeMonths' | 'annual' | 'year'
@@ -241,80 +242,52 @@ export function buildReportStats(
   }
 }
 
-/* ---------------------------------------------------------------------------
- * Real report: priced in the browser from loaded periods. The builders above
- * are flat-rate helpers kept for the public Features page sample only.
- * ------------------------------------------------------------------------- */
-
-export type LiveReportStats = ReportStats & { taxRatePct: number }
-
-/** Chart and year-to-date stats, priced in the browser from periods already loaded. */
-export function reportFromPeriods(
-  periods: Period[],
-  range: ReportRange,
-  today: string,
-  ctx: ReportContext,
-) {
-  const reportPeriods = periods.map(toReportPeriod)
-  let grossToDateCents = 0
-  for (const period of reportPeriods) {
-    grossToDateCents += computePeriod(period, ctx.jobs, ctx.profile, ctx.coeffSets, {
-      upTo: today,
-      holidays: ctx.holidays,
-    }).grossCents
-  }
-  return fromReportResponse({
-    series: buildEngineSeries(reportPeriods, range, today, ctx),
-    stats: buildEngineStats(reportPeriods, today, ctx),
-    grossToDateCents,
-  })
+export type JobRangeSummary = {
+  gross: number
+  minutes: number
+  byKind: Partial<Record<HourKind, number>>
 }
 
-export function fromReportResponse(res: {
-  series: IncomeSeriesDto
-  stats: ReportStatsDto
-  grossToDateCents: number
-}): {
-  series: IncomeSeries
-  stats: LiveReportStats
-  grossToDate: number
-} {
-  const money = (cents: number | null) => (cents === null ? null : cents / 100)
-  const { series, stats } = res
-  const span = (s: { start: string; end: string }) => ({
-    start: parseIsoDate(s.start),
-    end: parseIsoDate(s.end),
-  })
-  return {
-    grossToDate: res.grossToDateCents / 100,
-    series: {
-      granularity: series.granularity,
-      hasData: series.hasData,
-      windowStart: parseIsoDate(series.windowStart),
-      windowEnd: parseIsoDate(series.windowEnd),
-      points: series.points.map((p) => ({
-        start: parseIsoDate(p.start),
-        end: parseIsoDate(p.end),
-        estimated: money(p.estimated),
-        net: money(p.net),
-      })),
-    },
-    stats: {
-      estimated: stats.estimated / 100,
-      net: stats.net / 100,
-      variance: stats.variance / 100,
-      periodsWithActual: stats.periodsWithActual,
-      periodsTotal: stats.periodsTotal,
-      tax: stats.tax / 100,
-      taxRatePct: stats.taxRatePct,
-      minutes: stats.minutes,
-      bestWeek: stats.bestWeek ? { ...span(stats.bestWeek), minutes: stats.bestWeek.minutes } : null,
-      highestFortnight: stats.highestFortnight
-        ? { ...span(stats.highestFortnight), income: stats.highestFortnight.income / 100 }
-        : null,
-      lowestFortnight: stats.lowestFortnight
-        ? { ...span(stats.lowestFortnight), income: stats.lowestFortnight.income / 100 }
-        : null,
-    },
+export type RangeSummary = {
+  gross: number
+  tax: number
+  minutes: number
+  byJob: Record<string, JobRangeSummary>
+}
+
+export function cycleStartFor(today: string, yearStart: YearStart): string {
+  return engineCycleStart(today, yearStart as YearStartMode)
+}
+
+function toRangeSummary(dto: RangeSummaryDto): RangeSummary {
+  const byJob: RangeSummary['byJob'] = {}
+  for (const [jobId, row] of Object.entries(dto.byJob)) {
+    byJob[jobId] = {
+      gross: row.grossCents / 100,
+      minutes: row.minutes,
+      byKind: { ...row.byKind },
+    }
   }
+  return {
+    gross: dto.grossCents / 100,
+    tax: dto.taxCents / 100,
+    minutes: dto.minutes,
+    byJob,
+  }
+}
+
+export function summarizeRangeFromPeriods(
+  periods: Period[],
+  from: string,
+  to: string,
+  ctx: ReportContext,
+): RangeSummary {
+  return toRangeSummary(
+    engineSummarizeRange(
+      periods.map(toReportPeriod),
+      from,
+      to,
+      ctx,
+    ),
+  )
 }

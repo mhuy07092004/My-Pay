@@ -1,4 +1,4 @@
-import type { RateSnapshot } from '@my-pay/engine'
+import type { ActualMinutesDto, RateSnapshot } from '@my-pay/engine'
 
 export type PayCycle = 'weekly' | 'fortnightly'
 
@@ -44,6 +44,8 @@ export type Period = {
   shifts: Record<string, Shift>
   /** Net amount received, in dollars. */
   actual?: number
+  /** Minutes per hour kind from the real payslip. */
+  actualMinutes?: ActualMinutesDto
   /** Absent only on the marketing sample data. */
   payCycle?: PayCycle
   /** Server-computed totals in dollars (saved periods only). `minutes` is worked time. */

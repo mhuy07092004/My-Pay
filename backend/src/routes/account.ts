@@ -8,6 +8,7 @@ const profileInput = z.object({
   firstName: z.string().trim().max(60),
   lastName: z.string().trim().max(60),
   state: z.enum(AU_STATES),
+  yearStart: z.enum(['calendar', 'financial']),
 })
 
 const taxProfileInput = z.object({
@@ -27,6 +28,7 @@ export function accountRouter(): Router {
       lastName: row?.last_name ?? '',
       email: req.user!.email ?? '',
       state: row?.state ?? 'NSW',
+      yearStart: row?.year_start === 'calendar' ? 'calendar' : 'financial',
     }
   }
 
@@ -44,6 +46,7 @@ export function accountRouter(): Router {
           first_name: body.firstName,
           last_name: body.lastName,
           state: body.state,
+          year_start: body.yearStart,
         })
         .select('id')
         .single(),

@@ -5,7 +5,7 @@ import {
   useMemo,
   type ReactNode,
 } from 'react'
-import { saveActual, saveDay, type PeriodPayload } from '../lib/api'
+import { savePayslip, saveDay, type PayslipInput, type PeriodPayload } from '../lib/api'
 import { periodFromPayload, toReportContext } from '../lib/pay'
 import { useBootstrap, usePatchBootstrap } from '../lib/queries'
 import type { Period, Shift } from '../lib/timesheet'
@@ -19,7 +19,7 @@ type TimesheetContextValue = {
   retry: () => void
   /** Saves the one or two shifts of a day. Periods are created and removed per job. */
   saveDay: (isoDate: string, shift: Shift | null) => Promise<void>
-  setActual: (periodId: string, amount: number | undefined) => Promise<void>
+  savePayslip: (periodId: string, input: PayslipInput) => Promise<void>
 }
 
 const TimesheetContext = createContext<TimesheetContextValue | null>(null)
@@ -59,9 +59,9 @@ export function TimesheetProvider({ children }: { children: ReactNode }) {
     [patch],
   )
 
-  const setActual = useCallback(
-    async (periodId: string, amount: number | undefined) => {
-      const period = await saveActual(periodId, amount)
+  const savePayslipEntry = useCallback(
+    async (periodId: string, input: PayslipInput) => {
+      const period = await savePayslip(periodId, input)
       patch((prev) => ({
         ...prev,
         periods: prev.periods.map((item) => (item.id === period.id ? period : item)),
@@ -77,9 +77,9 @@ export function TimesheetProvider({ children }: { children: ReactNode }) {
       error: query.isError,
       retry,
       saveDay: saveDayShift,
-      setActual,
+      savePayslip: savePayslipEntry,
     }),
-    [periods, query.isLoading, query.isError, retry, saveDayShift, setActual],
+    [periods, query.isLoading, query.isError, retry, saveDayShift, savePayslipEntry],
   )
 
   return <TimesheetContext.Provider value={value}>{children}</TimesheetContext.Provider>

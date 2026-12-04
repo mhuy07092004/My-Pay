@@ -53,6 +53,19 @@ export type HourKind =
   | 'otSunday'
   | 'otPublicHoliday'
 
+export const HOUR_KINDS = [
+  'weekday',
+  'night1',
+  'night2',
+  'saturday',
+  'sunday',
+  'publicHoliday',
+  'otFirst2',
+  'otAfter2',
+  'otSunday',
+  'otPublicHoliday',
+] as const satisfies readonly HourKind[]
+
 export type ShiftInput = {
   /** ISO date YYYY-MM-DD the shift starts on. */
   date: string

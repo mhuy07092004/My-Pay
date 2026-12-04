@@ -44,7 +44,7 @@ type PayDataValue = {
   updateRate: (rate: SavedRate) => Promise<void>
   removeRate: (id: string) => Promise<void>
   saveTaxProfile: (profile: TaxProfileDto) => Promise<void>
-  saveProfile: (body: Pick<Profile, 'firstName' | 'lastName' | 'state'>) => Promise<Profile>
+  saveProfile: (body: Pick<Profile, 'firstName' | 'lastName' | 'state' | 'yearStart'>) => Promise<Profile>
   reloadHolidays: () => Promise<void>
 }
 
@@ -120,7 +120,7 @@ export function PayDataProvider({ children }: { children: ReactNode }) {
   )
 
   const saveProfile = useCallback(
-    async (body: Pick<Profile, 'firstName' | 'lastName' | 'state'>) => {
+    async (body: Pick<Profile, 'firstName' | 'lastName' | 'state' | 'yearStart'>) => {
       const profile = await updateProfile(body)
       const stateChanged = data?.profile.state !== profile.state
       patch((prev) => ({ ...prev, profile }))

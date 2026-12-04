@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../src/context/AuthContext'
 import { usePayData } from '../../src/context/PayDataContext'
-import { AU_STATES, type AuState, type Profile } from '../../src/lib/api'
+import { AU_STATES, type AuState, type Profile, type YearStart } from '../../src/lib/api'
 import { supabase } from '../../src/lib/supabaseClient'
 import { Button } from '../button/button'
 import { TextInput } from '../input/text_input'
@@ -39,13 +39,14 @@ function PersonalForm({
   saveProfile,
 }: {
   profile: Profile
-  saveProfile: (body: Pick<Profile, 'firstName' | 'lastName' | 'state'>) => Promise<Profile>
+  saveProfile: (body: Pick<Profile, 'firstName' | 'lastName' | 'state' | 'yearStart'>) => Promise<Profile>
 }) {
   const { t } = useTranslation()
   const { user } = useAuth()
   const [firstName, setFirstName] = useState(profile.firstName || user?.firstName || '')
   const [lastName, setLastName] = useState(profile.lastName || user?.lastName || '')
   const [region, setRegion] = useState<AuState>(profile.state)
+  const [yearStart, setYearStart] = useState<YearStart>(profile.yearStart ?? 'financial')
   const [status, setStatus] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
   const busy = useRef(false)
 
@@ -58,6 +59,7 @@ function PersonalForm({
         firstName: firstName.trim(),
         lastName: lastName.trim(),
         state: region,
+        yearStart,
       }
       await saveProfile(next)
       await supabase.auth.updateUser({
@@ -101,6 +103,18 @@ function PersonalForm({
           onChange={(value) => {
             setStatus('idle')
             setRegion(value as AuState)
+          }}
+        />
+        <Select
+          label={t('settings.personal.yearStart')}
+          value={yearStart}
+          options={[
+            { value: 'financial', label: t('settings.personal.yearStartFinancial') },
+            { value: 'calendar', label: t('settings.personal.yearStartCalendar') },
+          ]}
+          onChange={(value) => {
+            setStatus('idle')
+            setYearStart(value as YearStart)
           }}
         />
       </div>

@@ -58,6 +58,7 @@ type StoredPeriod = {
   paymentDate: string
   payCycle: 'weekly' | 'fortnightly'
   actualCents: number | null
+  actualMinutes: Record<string, number> | null
   shifts: StoredShift[]
 }
 
@@ -142,6 +143,7 @@ function seed(identity: { email: string; firstName: string; lastName: string }):
       lastName: identity.lastName,
       email: identity.email,
       state: 'NSW',
+      yearStart: 'financial',
     },
     tax: {
       residency: 'resident',
@@ -174,6 +176,7 @@ function seed(identity: { email: string; firstName: string; lastName: string }):
         paymentDate: '2026-11-08',
         payCycle: 'fortnightly',
         actualCents: 82000,
+        actualMinutes: null,
         shifts: [
           shift('2026-10-26', '09:00', '17:00', 30),
           shift('2026-10-27', '09:00', '17:00', 30),
@@ -254,6 +257,7 @@ function toPeriodDto(period: StoredPeriod, store: Store) {
     paymentDate: period.paymentDate,
     payCycle: period.payCycle,
     actualCents: period.actualCents,
+    actualMinutes: period.actualMinutes,
     shifts: period.shifts.map((shift) => ({
       date: shift.date,
       part: shift.part,
@@ -408,6 +412,7 @@ function ensurePeriod(store: Store, job: JobDto, iso: string): StoredPeriod {
       paymentDate: bounds.paymentDate,
       payCycle: job.payCycle,
       actualCents: null,
+      actualMinutes: null,
       shifts: [],
     }
     store.periods.push(period)
@@ -425,7 +430,10 @@ function applySchedule(
   const schedule = { payCycle: cycle, startDate: start, payDate: pay }
   if (!isValidSchedule(schedule)) fail(400, 'invalid_schedule')
   const shifts = store.periods.flatMap((period) => (period.jobId === job.id ? period.shifts : []))
-  const actuals = store.periods.filter((period) => period.jobId === job.id && period.actualCents !== null)
+  const actuals = store.periods.filter(
+    (period) =>
+      period.jobId === job.id && (period.actualCents !== null || period.actualMinutes !== null),
+  )
   store.periods = store.periods.filter((period) => period.jobId !== job.id)
   job.payCycle = cycle
   job.scheduleStart = start
@@ -433,7 +441,10 @@ function applySchedule(
   for (const shift of shifts) {
     const period = ensurePeriod(store, job, shift.date)
     const kept = actuals.find((item) => item.startDate === period.startDate && item.endDate === period.endDate)
-    if (kept && period.actualCents === null) period.actualCents = kept.actualCents
+    if (kept) {
+      if (period.actualCents === null) period.actualCents = kept.actualCents
+      if (period.actualMinutes === null) period.actualMinutes = kept.actualMinutes
+    }
     period.shifts.push(shift)
   }
 }
@@ -448,6 +459,10 @@ function mondayIso(from = new Date()): string {
 }
 
 function migrateStore(store: Store) {
+  if (!store.profile.yearStart) store.profile.yearStart = 'financial'
+  for (const period of store.periods) {
+    if (period.actualMinutes === undefined) period.actualMinutes = null
+  }
   const legacyCycle = (store.tax as { payCycle?: string }).payCycle === 'weekly' ? 'weekly' : 'fortnightly'
   delete (store.tax as { payCycle?: string }).payCycle
   for (const job of store.jobs) {
@@ -538,11 +553,14 @@ function dispatch(
       fail(400, 'invalid')
     }
     if (!isState(body.state)) fail(400, 'invalid')
+  const yearStart =
+    body.yearStart === 'calendar' || body.yearStart === 'financial' ? body.yearStart : 'financial'
     store.profile = {
       ...store.profile,
       firstName: body.firstName.trim(),
       lastName: body.lastName.trim(),
       state: body.state,
+      yearStart,
     }
     return { profile: store.profile }
   }
@@ -677,7 +695,7 @@ function dispatch(
     }
     const deleted: string[] = []
     store.periods = store.periods.filter((period) => {
-      if (period.shifts.length === 0 && period.actualCents === null) {
+      if (period.shifts.length === 0 && period.actualCents === null && period.actualMinutes === null) {
         deleted.push(period.id)
         return false
       }
@@ -698,6 +716,18 @@ function dispatch(
       fail(400, 'invalid')
     }
     period.actualCents = body.actualCents === null ? null : body.actualCents
+    if (body.actualMinutes === null) {
+      period.actualMinutes = null
+    } else if (body.actualMinutes !== undefined) {
+      if (!isRecord(body.actualMinutes)) fail(400, 'invalid')
+      const next: Record<string, number> = {}
+      for (const [key, value] of Object.entries(body.actualMinutes)) {
+        if (!(RATE_KEYS as readonly string[]).includes(key)) fail(400, 'invalid')
+        if (typeof value !== 'number' || !Number.isInteger(value) || value < 0) fail(400, 'invalid')
+        next[key] = value
+      }
+      period.actualMinutes = Object.keys(next).length > 0 ? next : null
+    }
     return { period: toPeriodDto(period, store) }
   }
 

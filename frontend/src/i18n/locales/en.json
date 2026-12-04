@@ -20,7 +20,7 @@
     "timesheet": "Timesheet",
     "calendar": "Calendar",
     "reports": "Reports",
-    "history": "History",
+    "payslip": "Payslip",
     "calculator": "Calculator",
     "settings": "Settings",
     "logout": "Logout",
@@ -213,6 +213,9 @@
     "title": "Dashboard",
     "welcome": "Welcome back, {{name}}.",
     "totalEarning": "Total Earning Until Now",
+    "taxEstimated": "Tax Estimated Until Now",
+    "totalHours": "Total Hours Worked Until Now",
+    "since": "Since {{date}}",
     "recentPeriods": "Recent periods",
     "viewAll": "View all"
   },
@@ -378,6 +381,9 @@
     "title": "Report",
     "chartTitle": "Income · {{range}}",
     "empty": "No shifts recorded in this range yet.",
+    "totalHours": "Total hours (period)",
+    "estimatedGross": "Estimated earnings (period)",
+    "jobTotal": "Total earnings for this job",
     "range": {
       "month": "1 month",
       "threeMonths": "3 months",
@@ -401,17 +407,36 @@
       "bestWeek": "Most productive week",
       "highestFortnight": "Highest income fortnight",
       "lowestFortnight": "Lowest income fortnight"
+    },
+    "picker": {
+      "pickStart": "Select a start date",
+      "pickEnd": "Select an end date"
     }
   },
-  "history": {
-    "title": "History",
+  "payslip": {
+    "title": "Payslip",
     "subtitle": "Past pay periods from every job, newest first.",
     "empty": "No completed pay periods yet.",
     "sortNewest": "Newest first",
     "sortOldest": "Oldest first",
     "filterLabel": "Filter by job",
     "filterAll": "All jobs",
-    "paydayPending": "Payday {{date}}"
+    "paydayPending": "Payday {{date}}",
+    "hoursReconciled": "Hours reconciled",
+    "projected": "No shifts in this period yet",
+    "sheet": {
+      "title": "Reconcile payslip",
+      "payday": "Paid {{date}}",
+      "hoursTitle": "Hours by category",
+      "colKind": "Category",
+      "colEstimated": "Estimated",
+      "colPayslip": "Payslip",
+      "colDiff": "Diff",
+      "totalHours": "Total hours",
+      "actualNet": "Net amount received",
+      "netVariance": "Difference {{amount}}",
+      "save": "Save payslip"
+    }
   },
   "calculator": {
     "title": "Calculator",
@@ -449,6 +474,9 @@
       "password": "Password",
       "state": "State",
       "stateHint": "Public holidays follow the state where you work.",
+      "yearStart": "Home stats cycle",
+      "yearStartFinancial": "Financial year (1 Jul – 30 Jun)",
+      "yearStartCalendar": "Calendar year (1 Jan – 31 Dec)",
       "states": {
         "NSW": "New South Wales",
         "VIC": "Victoria",

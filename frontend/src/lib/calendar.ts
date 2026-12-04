@@ -1,4 +1,3 @@
-import { paydaysBetween, type PaySchedule } from '@my-pay/engine'
 import type { SavedRate } from './rates'
 import {
   calcShiftMinutes,
@@ -27,18 +26,6 @@ export type DayEntry = {
   parts: DayPartDetail[]
   /** In the order each job first starts that day. */
   byJob: JobHours[]
-}
-
-export type PaydayMark = {
-  jobId: string
-  paymentDate: string
-  startDate: string
-  endDate: string
-  periodId?: string
-  gross: number
-  tax: number
-  net: number
-  projected: boolean
 }
 
 export type ShiftIndex = {
@@ -171,64 +158,4 @@ export function dayGradient(colors: string[]): string {
 
 export function isoFromDate(date: Date): string {
   return toIsoDate(date)
-}
-
-function scheduleOf(rate: SavedRate): PaySchedule | null {
-  if (!rate.scheduleStart || !rate.payDate) return null
-  return { payCycle: rate.payCycle, startDate: rate.scheduleStart, payDate: rate.payDate }
-}
-
-/**
- * Saved and upcoming paydays whose payment date falls in [from, to]. Periods without shifts
- * are projected only from the schedule start on, and only while their payday is not past.
- */
-export function paydaysInRange(
-  rates: SavedRate[],
-  periods: Period[],
-  from: string,
-  to: string,
-  today: string,
-): PaydayMark[] {
-  const marks: PaydayMark[] = []
-  for (const rate of rates) {
-    if (rate.archived) continue
-    const schedule = scheduleOf(rate)
-    if (!schedule) continue
-    for (const bounds of paydaysBetween(schedule, from, to)) {
-      const saved = periods.find(
-        (period) =>
-          period.jobId === rate.id && period.start === bounds.startDate && period.end === bounds.endDate,
-      )
-      if (!saved && (bounds.startDate < schedule.startDate || bounds.paymentDate < today)) continue
-      marks.push({
-        jobId: rate.id,
-        paymentDate: bounds.paymentDate,
-        startDate: bounds.startDate,
-        endDate: bounds.endDate,
-        periodId: saved?.id,
-        gross: saved?.totals?.income ?? 0,
-        tax: saved?.totals?.tax ?? 0,
-        net: saved?.totals?.net ?? 0,
-        projected: saved === undefined,
-      })
-    }
-  }
-  for (const period of periods) {
-    if (period.paymentDate < from || period.paymentDate > to) continue
-    if (marks.some((mark) => mark.periodId === period.id)) continue
-    marks.push({
-      jobId: period.jobId,
-      paymentDate: period.paymentDate,
-      startDate: period.start,
-      endDate: period.end,
-      periodId: period.id,
-      gross: period.totals?.income ?? 0,
-      tax: period.totals?.tax ?? 0,
-      net: period.totals?.net ?? 0,
-      projected: false,
-    })
-  }
-  return marks.sort(
-    (a, b) => a.paymentDate.localeCompare(b.paymentDate) || a.jobId.localeCompare(b.jobId),
-  )
 }

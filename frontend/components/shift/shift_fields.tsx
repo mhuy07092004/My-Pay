@@ -11,6 +11,8 @@ type ShiftFieldsProps = {
   part: ShiftPart
   rates: SavedRate[]
   result: ShiftResult
+  /** When false, hide hourly rate breakdown (timesheet hours-only mode). */
+  showRates?: boolean
   onChange: (part: ShiftPart) => void
 }
 
@@ -61,7 +63,7 @@ function OvertimeField({
   )
 }
 
-export function ShiftFields({ part, rates, result, onChange }: ShiftFieldsProps) {
+export function ShiftFields({ part, rates, result, showRates = true, onChange }: ShiftFieldsProps) {
   const { t } = useTranslation()
   const phId = useId()
   const selectable = rates.filter((rate) => !rate.archived || rate.id === part.rateId)
@@ -122,7 +124,7 @@ export function ShiftFields({ part, rates, result, onChange }: ShiftFieldsProps)
           onChange={(overtimeMinutes) => onChange({ ...part, overtimeMinutes })}
         />
       ) : null}
-      {result.lines.length > 0 ? (
+      {showRates && result.lines.length > 0 ? (
         <ul className="mt-4 space-y-1 text-xs text-[#A1A1AA]">
           {result.lines.map((line) => (
             <li key={line.kind} className="flex justify-between gap-3">
@@ -130,6 +132,15 @@ export function ShiftFields({ part, rates, result, onChange }: ShiftFieldsProps)
                 {formatDuration(line.minutes)} · {t(`timesheet.kind.${line.kind}`)}
               </span>
               <span>${formatMoney(line.rateCents / 100)}/hr</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+      {!showRates && result.lines.length > 0 ? (
+        <ul className="mt-4 space-y-1 text-xs text-[#A1A1AA]">
+          {result.lines.map((line) => (
+            <li key={line.kind}>
+              {formatDuration(line.minutes)} · {t(`timesheet.kind.${line.kind}`)}
             </li>
           ))}
         </ul>

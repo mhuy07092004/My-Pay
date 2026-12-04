@@ -1,4 +1,4 @@
-import type { RateSnapshot } from './pay'
+import type { HourKind, RateSnapshot } from './pay'
 import type { PeriodInput, PeriodShift } from './period'
 import type { PayCycle } from './tax'
 
@@ -22,6 +22,9 @@ export type PeriodTotalsDto = {
   minutes: number
 }
 
+/** Minutes per hour kind entered from a real payslip. */
+export type ActualMinutesDto = Partial<Record<HourKind, number>> | null
+
 /** A pay period as stored. Totals are not part of this shape. */
 export type RawPeriodDto = {
   id: string
@@ -31,6 +34,7 @@ export type RawPeriodDto = {
   paymentDate: string
   payCycle: Extract<PayCycle, 'weekly' | 'fortnightly'>
   actualCents: number | null
+  actualMinutes: ActualMinutesDto
   shifts: ShiftDto[]
 }
 

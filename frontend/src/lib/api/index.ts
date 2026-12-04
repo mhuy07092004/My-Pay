@@ -17,14 +17,22 @@ export { ApiError } from './client'
 export const AU_STATES = ['NSW', 'VIC', 'QLD', 'SA', 'WA', 'TAS', 'ACT', 'NT'] as const
 export type AuState = (typeof AU_STATES)[number]
 
-export type Profile = { firstName: string; lastName: string; email: string; state: AuState }
+export type YearStart = 'calendar' | 'financial'
+
+export type Profile = {
+  firstName: string
+  lastName: string
+  email: string
+  state: AuState
+  yearStart: YearStart
+}
 
 export async function getProfile(): Promise<Profile> {
   return (await api<{ profile: Profile }>('/me')).profile
 }
 
 export async function updateProfile(
-  body: Pick<Profile, 'firstName' | 'lastName' | 'state'>,
+  body: Pick<Profile, 'firstName' | 'lastName' | 'state' | 'yearStart'>,
 ): Promise<Profile> {
   return (await api<{ profile: Profile }>('/me', { method: 'PATCH', body })).profile
 }
@@ -143,10 +151,18 @@ export async function saveDay(isoDate: string, shift: Shift | null): Promise<Sav
   })
 }
 
-export async function saveActual(periodId: string, dollars: number | undefined): Promise<PeriodPayload> {
+export type PayslipInput = {
+  actual?: number
+  actualMinutes?: Record<string, number> | null
+}
+
+export async function savePayslip(periodId: string, input: PayslipInput): Promise<PeriodPayload> {
   const { period } = await api<{ period: PeriodPayload }>(`/periods/${periodId}`, {
     method: 'PATCH',
-    body: { actualCents: dollars === undefined ? null : Math.round(dollars * 100) },
+    body: {
+      actualCents: input.actual === undefined ? null : Math.round(input.actual * 100),
+      actualMinutes: input.actualMinutes ?? null,
+    },
   })
   return period
 }

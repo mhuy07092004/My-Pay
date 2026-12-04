@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../src/context/AuthContext'
 import { LanguageSwitchButton } from '../button/swtich_button'
 
-type NavItemKey = 'home' | 'timesheet' | 'history' | 'calculator' | 'reports' | 'settings'
+type NavItemKey = 'home' | 'timesheet' | 'payslip' | 'calculator' | 'reports' | 'settings'
 
 const iconProps = {
   width: 24,
@@ -31,7 +31,7 @@ const icons: Record<NavItemKey, React.ReactNode> = {
       <path d="M12 7v5l3 2" />
     </svg>
   ),
-  history: (
+  payslip: (
     <svg {...iconProps}>
       <path d="M12 8v5l3 2" />
       <circle cx="12" cy="12" r="9" />
@@ -61,7 +61,7 @@ const icons: Record<NavItemKey, React.ReactNode> = {
 const navItems: { key: NavItemKey; labelKey: `nav.${NavItemKey}` }[] = [
   { key: 'home', labelKey: 'nav.home' },
   { key: 'timesheet', labelKey: 'nav.timesheet' },
-  { key: 'history', labelKey: 'nav.history' },
+  { key: 'payslip', labelKey: 'nav.payslip' },
   { key: 'calculator', labelKey: 'nav.calculator' },
   { key: 'reports', labelKey: 'nav.reports' },
   { key: 'settings', labelKey: 'nav.settings' },
@@ -70,7 +70,7 @@ const navItems: { key: NavItemKey; labelKey: `nav.${NavItemKey}` }[] = [
 const navPaths: Record<NavItemKey, string> = {
   home: '/dashboard',
   timesheet: '/dashboard/timesheet',
-  history: '/dashboard/history',
+  payslip: '/dashboard/payslip',
   calculator: '/dashboard/calculator',
   reports: '/dashboard/report',
   settings: '/dashboard/settings',

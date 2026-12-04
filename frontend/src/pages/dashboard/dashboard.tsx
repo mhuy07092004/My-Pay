@@ -10,28 +10,49 @@ import { PeriodCard, PeriodCardSkeleton } from '../../../components/timesheet/pe
 import { useAuth } from '../../context/AuthContext'
 import { usePayData } from '../../context/PayDataContext'
 import { useTimesheet } from '../../context/TimesheetContext'
+import { HTML_LANG, isAppLanguage } from '../../i18n/config'
 import { jobColorMap } from '../../lib/calendar'
 import { toReportContext } from '../../lib/pay'
-import { reportFromPeriods } from '../../lib/report'
-import { formatMoney, startOfDay, toIsoDate } from '../../lib/timesheet'
+import { cycleStartFor, summarizeRangeFromPeriods } from '../../lib/report'
+import { formatMoney, parseIsoDate, startOfDay, toIsoDate } from '../../lib/timesheet'
+
+function formatWorkedHours(minutes: number): string {
+  return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`
+}
 
 export function Dashboard() {
   const { user } = useAuth()
   const { periods, loading, error, retry } = useTimesheet()
-  const { taxContext, holidays, rates } = usePayData()
-  const colors = useMemo(() => jobColorMap(rates), [rates])
-  const { t } = useTranslation()
+  const { profile, rates, taxContext, holidays } = usePayData()
+  const jobColors = useMemo(() => jobColorMap(rates), [rates])
+  const { t, i18n } = useTranslation()
+  const locale = isAppLanguage(i18n.language) ? HTML_LANG[i18n.language] : 'en'
   const today = useMemo(() => toIsoDate(startOfDay(new Date())), [])
 
-  const total = useMemo(() => {
+  const yearStart = profile?.yearStart ?? 'financial'
+  const fromIso = useMemo(() => cycleStartFor(today, yearStart), [today, yearStart])
+
+  const cycleLabel = useMemo(() => {
+    const fmt = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' })
+    return fmt.format(parseIsoDate(fromIso))
+  }, [fromIso, locale])
+
+  const summary = useMemo(() => {
     if (loading || error) return null
-    return reportFromPeriods(periods, 'year', today, toReportContext(taxContext, holidays)).grossToDate
-  }, [loading, error, periods, today, taxContext, holidays])
+    return summarizeRangeFromPeriods(
+      periods,
+      fromIso,
+      today,
+      toReportContext(taxContext, holidays),
+    )
+  }, [loading, error, periods, fromIso, today, taxContext, holidays])
 
   const recent = useMemo(
     () => [...periods].sort((a, b) => b.paymentDate.localeCompare(a.paymentDate)).slice(0, 3),
     [periods],
   )
+
+  const cycleHint = t('dashboard.since', { date: cycleLabel })
 
   return (
     <>
@@ -43,10 +64,26 @@ export function Dashboard() {
         <div className="space-y-4">
           <Card
             label={t('dashboard.totalEarning')}
-            value={total === null ? (error ? '—' : null) : formatMoney(total)}
-            prefix={total === null ? undefined : '$'}
+            value={summary === null ? (error ? '—' : null) : formatMoney(summary.gross)}
+            prefix={summary === null ? undefined : '$'}
             valueClassName="text-[#C8E664]"
             className="[&>p:nth-of-type(2)]:text-4xl"
+            hint={summary ? cycleHint : undefined}
+          />
+          <Card
+            label={t('dashboard.taxEstimated')}
+            value={summary === null ? (error ? '—' : null) : formatMoney(summary.tax)}
+            prefix={summary === null ? undefined : '$'}
+            valueClassName="text-[#F4F4F5]"
+            hint={summary ? cycleHint : undefined}
+          />
+          <Card
+            label={t('dashboard.totalHours')}
+            value={
+              summary === null ? (error ? '—' : null) : formatWorkedHours(summary.minutes)
+            }
+            valueClassName="text-[#F4F4F5]"
+            hint={summary ? cycleHint : undefined}
           />
           <Button
             to="/dashboard/timesheet"
@@ -63,7 +100,7 @@ export function Dashboard() {
               {t('dashboard.recentPeriods')}
             </h2>
             <Link
-              to="/dashboard/timesheet"
+              to="/dashboard/payslip"
               className="-mr-2 inline-flex min-h-11 items-center px-2 text-sm font-medium text-[#C8E664] hover:text-[#B5D350]"
             >
               {t('dashboard.viewAll')} →
@@ -88,7 +125,7 @@ export function Dashboard() {
                   key={period.id}
                   id={period.id}
                   jobName={rates.find((rate) => rate.id === period.jobId)?.name ?? ''}
-                  jobColor={colors.get(period.jobId) ?? '#C8E664'}
+                  jobColor={jobColors.get(period.jobId) ?? '#C8E664'}
                   paymentDate={period.paymentDate}
                   start={period.start}
                   end={period.end}

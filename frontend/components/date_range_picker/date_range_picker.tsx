@@ -16,6 +16,8 @@ type DateRangePickerProps = {
   maxDays?: number
   /** When set, one click picks the start and the range is exactly this many days. */
   fixedDays?: number
+  /** Two clicks on the same day select a one-day range. */
+  allowSameDay?: boolean
   className?: string
 }
 
@@ -54,8 +56,10 @@ export function DateRangePicker({
   onChange,
   maxDays = MAX_RANGE_DAYS,
   fixedDays,
+  allowSameDay = false,
   className = '',
 }: DateRangePickerProps) {
+  const unlimited = !Number.isFinite(maxDays)
   const { t, i18n } = useTranslation()
   const locale = isAppLanguage(i18n.language) ? HTML_LANG[i18n.language] : 'en'
   const containerRef = useRef<HTMLDivElement>(null)
@@ -101,7 +105,7 @@ export function DateRangePicker({
   }
 
   function isDisabled(day: Date): boolean {
-    if (!pendingStart || day < pendingStart) return false
+    if (unlimited || !pendingStart || day < pendingStart) return false
     return diffDays(pendingStart, day) > maxDays - 1
   }
 
@@ -115,6 +119,12 @@ export function DateRangePicker({
     if (!pendingStart || day < pendingStart) {
       setPendingStart(day)
       setHover(null)
+      return
+    }
+    if (allowSameDay && isSameDay(day, pendingStart)) {
+      onChange({ start: pendingStart, end: pendingStart })
+      setPendingStart(null)
+      setOpen(false)
       return
     }
     onChange({ start: pendingStart, end: day })
@@ -252,9 +262,13 @@ export function DateRangePicker({
           <p className="mt-3 text-xs text-[#A1A1AA]">
             {fixedDays
               ? t('timesheet.picker.pickFixed', { count: fixedDays })
-              : pendingStart
-                ? t('timesheet.picker.pickEnd', { max: maxDays })
-                : t('timesheet.picker.pickStart', { max: maxDays })}
+              : unlimited
+                ? pendingStart
+                  ? t('report.picker.pickEnd')
+                  : t('report.picker.pickStart')
+                : pendingStart
+                  ? t('timesheet.picker.pickEnd', { max: maxDays })
+                  : t('timesheet.picker.pickStart', { max: maxDays })}
             {' · '}
             {t('timesheet.picker.days', { count: dayCount })}
           </p>

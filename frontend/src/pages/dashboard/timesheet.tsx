@@ -5,8 +5,6 @@ import { DayEditor, type DayEditorState } from '../../../components/calendar/day
 import { JobLegend } from '../../../components/calendar/job_legend'
 import { MonthGrid } from '../../../components/calendar/month_grid'
 import { MonthStats } from '../../../components/calendar/month_stats'
-import { PaydayPanel } from '../../../components/calendar/payday_panel'
-import { PayslipSheet } from '../../../components/calendar/payslip_sheet'
 import { YearGrid } from '../../../components/calendar/year_grid'
 import { PageHeader } from '../../../components/layout/page_header'
 import { LoadError } from '../../../components/skeleton/load_error'
@@ -21,18 +19,14 @@ import {
   jobIdsInMonth,
   monthKey,
   parseMonthKey,
-  paydaysInRange,
   startOfMonth,
   type DayEntry,
-  type PaydayMark,
 } from '../../lib/calendar'
-import { monthEndIso, monthStartIso } from '@my-pay/engine'
 import {
   compareStart,
   parseIsoDate,
   recentShiftTemplate,
   startOfDay,
-  toIsoDate,
   type Shift,
 } from '../../lib/timesheet'
 
@@ -83,32 +77,16 @@ function flatShifts(periods: { shifts: Record<string, Shift> }[]): Record<string
 export function Timesheet() {
   const { t, i18n } = useTranslation()
   const [searchParams, setSearchParams] = useSearchParams()
-  const { periods, loading, error, retry, saveDay, setActual } = useTimesheet()
-  const { rates, rateOf, taxContext, holidays } = usePayData()
+  const { periods, loading, error, retry, saveDay } = useTimesheet()
+  const { rates, rateOf, holidays } = usePayData()
   const locale = isAppLanguage(i18n.language) ? HTML_LANG[i18n.language] : 'en'
   const today = useMemo(() => startOfDay(new Date()), [])
   const parsed = useMemo(() => parseViewFromParams(searchParams), [searchParams])
   const { mode: viewMode, month: viewMonth, year: viewYear } = parsed
   const [editor, setEditor] = useState<DayEditorState | null>(null)
-  const [payslipId, setPayslipId] = useState<string | null>(searchParams.get('period'))
 
   const index = useMemo(() => indexShifts(periods), [periods])
   const jobColors = useMemo(() => jobColorMap(rates), [rates])
-  const monthFrom = monthStartIso(viewMonth.getFullYear(), viewMonth.getMonth())
-  const monthTo = monthEndIso(viewMonth.getFullYear(), viewMonth.getMonth())
-  const paydays = useMemo(
-    () => paydaysInRange(rates, periods, monthFrom, monthTo, toIsoDate(today)),
-    [rates, periods, monthFrom, monthTo, today],
-  )
-  const paydayMap = useMemo(() => {
-    const map = new Map<string, string[]>()
-    for (const mark of paydays) {
-      const list = map.get(mark.paymentDate) ?? []
-      list.push(mark.jobId)
-      map.set(mark.paymentDate, list)
-    }
-    return map
-  }, [paydays])
 
   const monthTitleFmt = useMemo(() => new Intl.DateTimeFormat(locale, { month: 'long' }), [locale])
   const dayTitleFmt = useMemo(
@@ -175,11 +153,6 @@ export function Timesheet() {
     })
   }, [rates, index.byMonth, viewMonth])
 
-  const jobName = useCallback(
-    (id: string) => rates.find((rate) => rate.id === id)?.name ?? id,
-    [rates],
-  )
-
   const onDayClick = useCallback(
     (iso: string, entry: DayEntry | undefined, anchor: DOMRect) => {
       const flat = flatShifts(periods)
@@ -190,19 +163,10 @@ export function Timesheet() {
         parts: entry?.parts ?? [],
         template: recentShiftTemplate(iso, flat),
         holidayName: holidays.find((holiday) => holiday.date === iso)?.name,
-        paydays: paydays.filter((mark) => mark.paymentDate === iso),
       })
     },
-    [dayTitleFmt, holidays, paydays, periods],
+    [dayTitleFmt, holidays, periods],
   )
-
-  function openPayslip(mark: PaydayMark) {
-    if (!mark.periodId) return
-    setEditor(null)
-    setPayslipId(mark.periodId)
-  }
-
-  const payslip = periods.find((period) => period.id === payslipId) ?? null
 
   const toolbar = (
     <div className="flex flex-wrap items-center gap-2">
@@ -256,7 +220,6 @@ export function Timesheet() {
                   viewMonth={viewMonth}
                   index={index}
                   jobColors={jobColors}
-                  paydays={paydayMap}
                   locale={locale}
                   today={today}
                   onDayClick={onDayClick}
@@ -278,9 +241,6 @@ export function Timesheet() {
                 }}
               />
             ) : null}
-            {viewMode === 'month' ? (
-              <PaydayPanel marks={paydays} jobName={jobName} jobColors={jobColors} onOpen={openPayslip} />
-            ) : null}
           </div>
         </div>
       )}
@@ -290,23 +250,8 @@ export function Timesheet() {
         rateOf={rateOf}
         holidays={holidays}
         jobColors={jobColors}
-        jobName={jobName}
         onClose={() => setEditor(null)}
         onSave={(shift) => (editor ? saveDay(editor.iso, shift) : Promise.resolve())}
-        onOpenPayslip={(id) => {
-          setEditor(null)
-          setPayslipId(id)
-        }}
-      />
-      <PayslipSheet
-        period={payslip}
-        rates={rates}
-        rateOf={rateOf}
-        taxContext={taxContext}
-        holidays={holidays}
-        jobColor={jobColors.get(payslip?.jobId ?? '') ?? '#C8E664'}
-        onClose={() => setPayslipId(null)}
-        onSaveActual={(amount) => (payslip ? setActual(payslip.id, amount) : Promise.resolve())}
       />
     </>
   )

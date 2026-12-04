@@ -2,10 +2,10 @@ import type { PublicHoliday, ShiftResult } from '@my-pay/engine'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { ApiError } from '../../src/lib/api'
-import type { DayPartDetail, PaydayMark } from '../../src/lib/calendar'
+import type { DayPartDetail } from '../../src/lib/calendar'
 import { calcDay, type RateLookup } from '../../src/lib/pay'
 import type { SavedRate } from '../../src/lib/rates'
-import { formatMoney, type Shift, type ShiftPart } from '../../src/lib/timesheet'
+import { type Shift, type ShiftPart } from '../../src/lib/timesheet'
 import { Button } from '../button/button'
 import { ShiftFields } from '../shift/shift_fields'
 
@@ -16,7 +16,6 @@ export type DayEditorState = {
   parts: DayPartDetail[]
   template?: Pick<ShiftPart, 'checkIn' | 'checkOut' | 'breakMinutes' | 'rateId'>
   holidayName?: string
-  paydays: PaydayMark[]
 }
 
 type DayEditorProps = {
@@ -25,10 +24,8 @@ type DayEditorProps = {
   rateOf: RateLookup
   holidays: PublicHoliday[]
   jobColors: Map<string, string>
-  jobName: (id: string) => string
   onClose: () => void
   onSave: (shift: Shift | null) => Promise<void>
-  onOpenPayslip: (periodId: string) => void
 }
 
 const POPOVER_W = 420
@@ -75,6 +72,13 @@ function initialDraft(state: DayEditorState, rates: SavedRate[]): Shift {
   return second ? { ...toPart(first), second: toPart(second) } : toPart(first)
 }
 
+function formatDuration(minutes: number): string {
+  const h = Math.floor(minutes / 60)
+  const m = minutes % 60
+  if (h === 0) return `${m}m`
+  return m === 0 ? `${h}h` : `${h}h ${m}m`
+}
+
 export function DayEditor(props: DayEditorProps) {
   if (!props.state) return null
   return <DayEditorBody key={`${props.state.iso}:${props.state.parts.length}`} {...props} state={props.state} />
@@ -85,11 +89,8 @@ function DayEditorBody({
   rates,
   rateOf,
   holidays,
-  jobColors,
-  jobName,
   onClose,
   onSave,
-  onOpenPayslip,
 }: DayEditorProps & { state: DayEditorState }) {
   const { t } = useTranslation()
   const [draft, setDraft] = useState<Shift>(() => initialDraft(state, rates))
@@ -160,25 +161,6 @@ function DayEditorBody({
       {state.holidayName ? (
         <p className="mt-1 text-xs text-[#A1A1AA]">{state.holidayName}</p>
       ) : null}
-      {state.paydays.length > 0 ? (
-        <div className="mt-3 flex flex-wrap gap-2">
-          {state.paydays.map((payday) => (
-            <button
-              key={`${payday.jobId}-${payday.periodId ?? 'next'}`}
-              type="button"
-              disabled={!payday.periodId}
-              onClick={() => payday.periodId && onOpenPayslip(payday.periodId)}
-              className="rounded-full border px-2.5 py-1 text-xs font-semibold disabled:opacity-60"
-              style={{
-                color: jobColors.get(payday.jobId) ?? '#C8E664',
-                borderColor: jobColors.get(payday.jobId) ?? '#C8E664',
-              }}
-            >
-              {t('timesheet.paydayChip', { job: jobName(payday.jobId) })}
-            </button>
-          ))}
-        </div>
-      ) : null}
       <div className="mt-4">
         {hasSecond ? (
           <p className="mb-3 text-xs font-semibold uppercase tracking-wider text-[#C8E664]">
@@ -189,6 +171,7 @@ function DayEditorBody({
           part={draft}
           rates={rates}
           result={calc.parts[0] ?? emptyResult}
+          showRates={false}
           onChange={(part) => setDraft((current) => (current ? { ...current, ...part } : current))}
         />
       </div>
@@ -231,6 +214,7 @@ function DayEditorBody({
             part={draft.second}
             rates={rates}
             result={calc.parts[1] ?? emptyResult}
+            showRates={false}
             onChange={(second) => setDraft((current) => (current ? { ...current, second } : current))}
           />
         </div>
@@ -245,7 +229,7 @@ function DayEditorBody({
 
   const actions = (
     <div className="flex items-center justify-between gap-3 border-t border-[#27272A] bg-[#18181B] pt-3">
-      <p className="text-lg font-semibold text-[#C8E664]">${formatMoney(calc.cents / 100)}</p>
+      <p className="text-lg font-semibold text-[#C8E664]">{formatDuration(calc.minutes)}</p>
       <div className="flex items-center gap-2">
         {existed ? (
           <button

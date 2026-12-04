@@ -216,6 +216,7 @@ describe('bootstrap', () => {
       lastName: 'Lovelace',
       email: 'a@b.com',
       state: 'VIC',
+      yearStart: 'financial',
     })
     expect(res.body.taxProfile.residency).toBe('resident')
     expect(res.body.taxProfile.payCycle).toBeUndefined()
@@ -230,6 +231,7 @@ describe('bootstrap', () => {
         paymentDate: '2026-11-11',
         payCycle: 'weekly',
         actualCents: null,
+        actualMinutes: null,
         shifts: [],
       },
     ])

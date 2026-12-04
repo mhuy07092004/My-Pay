@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { useSearchParams } from 'react-router-dom'
 import { PaydayRow } from '../../../components/calendar/payday_row'
 import { PayslipSheet } from '../../../components/calendar/payslip_sheet'
 import { PageHeader } from '../../../components/layout/page_header'
@@ -19,16 +20,21 @@ import { startOfDay, toIsoDate, type Period } from '../../lib/timesheet'
 
 type JobFilter = 'all' | string
 
-export function History() {
+export function Payslip() {
   const { t, i18n } = useTranslation()
-  const { periods, loading, error, retry, setActual } = useTimesheet()
+  const [searchParams, setSearchParams] = useSearchParams()
+  const { periods, loading, error, retry, savePayslip } = useTimesheet()
   const { rates, rateOf, taxContext, holidays } = usePayData()
   const locale = isAppLanguage(i18n.language) ? HTML_LANG[i18n.language] : 'en'
   const today = useMemo(() => toIsoDate(startOfDay(new Date())), [])
   const [sort, setSort] = useState<HistorySort>('desc')
   const [jobFilter, setJobFilter] = useState<JobFilter>('all')
-  const [payslip, setPayslip] = useState<Period | null>(null)
   const jobColors = useMemo(() => jobColorMap(rates), [rates])
+  const periodId = searchParams.get('period')
+  const payslip = useMemo(
+    () => (periodId ? periods.find((period) => period.id === periodId) ?? null : null),
+    [periodId, periods],
+  )
 
   const completed = useMemo(() => completedPeriods(periods, today), [periods, today])
 
@@ -56,11 +62,23 @@ export function History() {
 
   const filterTabs = useMemo(
     () => [
-      { value: 'all' as const, label: t('history.filterAll') },
+      { value: 'all' as const, label: t('payslip.filterAll') },
       ...filterJobs.map((job) => ({ value: job.id, label: job.name })),
     ],
     [filterJobs, t],
   )
+
+  function openPayslip(period: Period) {
+    const next = new URLSearchParams(searchParams)
+    next.set('period', period.id)
+    setSearchParams(next, { replace: true })
+  }
+
+  function closePayslip() {
+    const next = new URLSearchParams(searchParams)
+    next.delete('period')
+    setSearchParams(next, { replace: true })
+  }
 
   const toolbar = (
     <div className="flex flex-wrap items-center gap-2">
@@ -69,17 +87,17 @@ export function History() {
         onClick={() => setSort((value) => (value === 'desc' ? 'asc' : 'desc'))}
         className="min-h-10 rounded-lg border border-[#27272A] bg-[#121212] px-3 text-sm font-medium text-[#F4F4F5] hover:bg-[#1E1E1E]"
       >
-        {sort === 'desc' ? t('history.sortNewest') : t('history.sortOldest')}
+        {sort === 'desc' ? t('payslip.sortNewest') : t('payslip.sortOldest')}
       </button>
       {filterTabs.length > 1 ? (
-        <Tabs ariaLabel={t('history.filterLabel')} value={jobFilter} onChange={setJobFilter} items={filterTabs} />
+        <Tabs ariaLabel={t('payslip.filterLabel')} value={jobFilter} onChange={setJobFilter} items={filterTabs} />
       ) : null}
     </div>
   )
 
   return (
     <>
-      <PageHeader title={t('history.title')} description={t('history.subtitle')} actions={toolbar} />
+      <PageHeader title={t('payslip.title')} description={t('payslip.subtitle')} actions={toolbar} />
       {error ? <LoadError onRetry={retry} /> : null}
       {error ? null : loading ? (
         <LoadingRegion label={t('common.loading')}>
@@ -89,7 +107,7 @@ export function History() {
           </div>
         </LoadingRegion>
       ) : filtered.length === 0 ? (
-        <p className="text-sm text-[#71717A]">{t('history.empty')}</p>
+        <p className="text-sm text-[#71717A]">{t('payslip.empty')}</p>
       ) : (
         <div className="space-y-6">
           {groups.map((group) => {
@@ -111,12 +129,13 @@ export function History() {
                         tax={period.totals?.tax ?? 0}
                         net={period.totals?.net ?? 0}
                         actual={period.actual}
+                        hoursReconciled={Boolean(period.actualMinutes && Object.keys(period.actualMinutes).length > 0)}
                         showRange
-                        onClick={() => setPayslip(period)}
+                        onClick={() => openPayslip(period)}
                       />
                       {period.paymentDate > today ? (
                         <p className="mt-1 text-[11px] text-[#71717A]">
-                          {t('history.paydayPending', { date: period.paymentDate })}
+                          {t('payslip.paydayPending', { date: period.paymentDate })}
                         </p>
                       ) : null}
                     </li>
@@ -134,11 +153,15 @@ export function History() {
         taxContext={taxContext}
         holidays={holidays}
         jobColor={jobColors.get(payslip?.jobId ?? '') ?? '#C8E664'}
-        onClose={() => setPayslip(null)}
-        onSaveActual={(amount) => (payslip ? setActual(payslip.id, amount) : Promise.resolve())}
+        onClose={closePayslip}
+        onSave={async (input) => {
+          if (!payslip) return
+          await savePayslip(payslip.id, input)
+          closePayslip()
+        }}
       />
     </>
   )
 }
 
-export default History
+export default Payslip

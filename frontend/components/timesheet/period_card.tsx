@@ -62,7 +62,7 @@ export function PeriodCard({
 
   return (
     <Link
-      to={`/dashboard/timesheet?period=${id}`}
+      to={`/dashboard/payslip?period=${id}`}
       className="flex items-center gap-3 rounded-xl border border-[#27272A] bg-[#18181B] px-4 py-4 sm:gap-4 sm:px-5 transition-colors hover:bg-[#1E1E1E]"
     >
       <div className="flex-1">

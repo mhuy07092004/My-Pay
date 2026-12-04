@@ -99,12 +99,12 @@ export function computePeriod(
   jobs: JobTaxInfo[],
   profile: TaxProfile,
   coeffSets: CoeffSet[],
-  opts: { upTo?: string; holidays?: PublicHoliday[] } = {},
+  opts: { from?: string; upTo?: string; holidays?: PublicHoliday[] } = {},
 ): PeriodResult {
   const coeffs = pickCoeffSet(coeffSets, period.paymentDate)
   const claims = new Map(jobs.map((j) => [j.id, j.claimsTaxFreeThreshold]))
   const shifts = period.shifts
-    .filter((s) => !opts.upTo || s.date <= opts.upTo)
+    .filter((s) => (!opts.from || s.date >= opts.from) && (!opts.upTo || s.date <= opts.upTo))
     .sort((a, b) => a.date.localeCompare(b.date) || a.part - b.part)
 
   const byShift: PeriodResult['byShift'] = {}

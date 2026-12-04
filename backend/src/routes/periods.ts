@@ -1,3 +1,4 @@
+import { HOUR_KINDS } from '@my-pay/engine'
 import { Router } from 'express'
 import { z } from 'zod'
 import { AppError, check } from '../errors'
@@ -67,15 +68,23 @@ export function periodsRouter(): Router {
     res.json({ period: await respond(req, idParam.parse(req.params.id)) })
   })
 
+  const hourKind = z.enum(HOUR_KINDS)
+  const actualMinutesSchema = z
+    .record(hourKind, z.number().int().min(0).max(24 * 60))
+    .nullable()
+
   router.patch('/periods/:id', async (req, res) => {
     const id = idParam.parse(req.params.id)
-    const { actualCents } = z
-      .object({ actualCents: z.number().int().min(0).max(1_000_000_000).nullable() })
+    const { actualCents, actualMinutes } = z
+      .object({
+        actualCents: z.number().int().min(0).max(1_000_000_000).nullable(),
+        actualMinutes: actualMinutesSchema,
+      })
       .parse(req.body)
     check(
       await req.db!
         .from('pay_periods')
-        .update({ actual_net_cents: actualCents })
+        .update({ actual_net_cents: actualCents, actual_minutes: actualMinutes })
         .eq('id', id)
         .select('id')
         .single(),
