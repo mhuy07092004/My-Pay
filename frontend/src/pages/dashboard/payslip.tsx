@@ -14,6 +14,7 @@ import { jobColorMap, parseMonthKey } from '../../lib/calendar'
 import {
   completedPeriods,
   groupByPaymentMonth,
+  hasPayslipDetails,
   type HistorySort,
 } from '../../lib/history'
 import { startOfDay, toIsoDate, type Period } from '../../lib/timesheet'
@@ -129,7 +130,7 @@ export function Payslip() {
                         tax={period.totals?.tax ?? 0}
                         net={period.totals?.net ?? 0}
                         actual={period.actual}
-                        hoursReconciled={Boolean(period.actualMinutes && Object.keys(period.actualMinutes).length > 0)}
+                        detailsEntered={hasPayslipDetails(period)}
                         showRange
                         onClick={() => openPayslip(period)}
                       />

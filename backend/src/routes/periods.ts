@@ -68,27 +68,28 @@ export function periodsRouter(): Router {
     res.json({ period: await respond(req, idParam.parse(req.params.id)) })
   })
 
-  const hourKind = z.enum(HOUR_KINDS)
-  const actualMinutesSchema = z
-    .record(hourKind, z.number().int().min(0).max(24 * 60))
-    .nullable()
+  const cents = z.number().int().min(0).max(1_000_000_000).nullable()
+  const actualsPatch = z.object({
+    actualCents: cents,
+    actualGrossCents: cents,
+    actualPaygCents: cents,
+    actualMinutes: z.record(z.enum(HOUR_KINDS), z.number().int().nonnegative().safe()).nullable(),
+  }).partial()
 
   router.patch('/periods/:id', async (req, res) => {
     const id = idParam.parse(req.params.id)
-    const { actualCents, actualMinutes } = z
-      .object({
-        actualCents: z.number().int().min(0).max(1_000_000_000).nullable(),
-        actualMinutes: actualMinutesSchema,
-      })
-      .parse(req.body)
-    check(
-      await req.db!
-        .from('pay_periods')
-        .update({ actual_net_cents: actualCents, actual_minutes: actualMinutes })
-        .eq('id', id)
-        .select('id')
-        .single(),
-    )
+    const { actualCents, actualGrossCents, actualPaygCents, actualMinutes } = actualsPatch.parse(req.body)
+    const updates = {
+      ...(actualCents !== undefined && { actual_net_cents: actualCents }),
+      ...(actualGrossCents !== undefined && { actual_gross_cents: actualGrossCents }),
+      ...(actualPaygCents !== undefined && { actual_payg_cents: actualPaygCents }),
+      ...(actualMinutes !== undefined && {
+        actual_minutes: actualMinutes && Object.keys(actualMinutes).length ? actualMinutes : null,
+      }),
+    }
+    if (Object.keys(updates).length) {
+      check(await req.db!.from('pay_periods').update(updates).eq('id', id).select('id').single())
+    }
     res.json({ period: await respond(req, id) })
   })
 

@@ -34,6 +34,8 @@ export type RawPeriodDto = {
   paymentDate: string
   payCycle: Extract<PayCycle, 'weekly' | 'fortnightly'>
   actualCents: number | null
+  actualGrossCents?: number | null
+  actualPaygCents?: number | null
   actualMinutes: ActualMinutesDto
   shifts: ShiftDto[]
 }

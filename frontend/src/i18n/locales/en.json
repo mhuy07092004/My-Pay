@@ -422,7 +422,7 @@
     "filterLabel": "Filter by job",
     "filterAll": "All jobs",
     "paydayPending": "Payday {{date}}",
-    "hoursReconciled": "Hours reconciled",
+    "detailsEntered": "Payslip details entered",
     "projected": "No shifts in this period yet",
     "sheet": {
       "title": "Reconcile payslip",
@@ -433,8 +433,21 @@
       "colPayslip": "Payslip",
       "colDiff": "Diff",
       "totalHours": "Total hours",
-      "actualNet": "Net amount received",
-      "netVariance": "Difference {{amount}}",
+      "hourValue": "{{hours}} h",
+      "moneyTitle": "Amounts from your payslip (optional)",
+      "colAmount": "Item",
+      "amount": {
+        "gross": "Gross pay (before tax)",
+        "payg": "Tax withheld (PAYG)",
+        "net": "Net amount received"
+      },
+      "short": { "gross": "Gross pay", "payg": "PAYG", "net": "Net pay" },
+      "matches": "{{item}} matches",
+      "higher": "{{item}} on the payslip is {{amount}} higher than estimated",
+      "lower": "{{item}} on the payslip is {{amount}} lower than estimated",
+      "invalidHours": "Enter a non-negative number of hours, for example 7.5.",
+      "invalidMoney": "Enter an amount from $0 to $10,000,000 with up to two decimal places.",
+      "saveError": "Couldn't save the payslip. Your entries are still here; try again.",
       "save": "Save payslip"
     }
   },

@@ -10,7 +10,7 @@
     "dev": "concurrently -n api,web -c blue,green \"npm run dev -w backend\" \"npm run dev -w frontend\"",
     "build": "npm run build -w backend && npm run build -w frontend",
     "lint": "npm run lint -w frontend",
-    "test": "npm run test -w @my-pay/engine && npm run test -w backend",
+    "test": "npm run test -w @my-pay/engine && npm run test -w backend && npm run test -w frontend",
     "preview": "npm run preview -w frontend"
   },
   "devDependencies": {

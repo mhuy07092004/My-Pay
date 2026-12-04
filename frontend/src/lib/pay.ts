@@ -213,7 +213,9 @@ export function periodFromPayload(dto: PeriodPayload, ctx: ReportContext): Perio
     paymentDate: dto.paymentDate,
     payCycle: dto.payCycle,
     shifts,
-    actual: dto.actualCents === null ? undefined : toDollars(dto.actualCents),
+    actual: dto.actualCents == null ? undefined : toDollars(dto.actualCents),
+    actualGrossCents: dto.actualGrossCents ?? undefined,
+    actualPaygCents: dto.actualPaygCents ?? undefined,
     actualMinutes: dto.actualMinutes ?? null,
     totals: {
       income: toDollars(totals.grossCents),

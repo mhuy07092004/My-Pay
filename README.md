@@ -60,7 +60,7 @@ Tax is computed with the **ATO PAYG withholding formulas** (Schedule 1, NAT 1004
 - 🎉 **Public holidays and overtime**: per-shift public holiday flag and overtime hours.
 - 🧮 **PAYG withholding engine**: scales 1, 2, 3, 5, 6, weekly, fortnightly and monthly cycles, study/training loans, tax offsets, half-up rounding on integer cents.
 - 📊 **Reports**: pick any date range and see total hours, estimated gross, and a breakdown by job and hour category.
-- ✅ **Payslip reconcile**: enter hours by pay category and net received to compare with estimates.
+- ✅ **Payslip reconciliation**: compare hours by category, gross pay, PAYG withheld and net received with their estimates. Enter only the figures you have; zero counts, a blank does not.
 - 🔒 **Secure by design**: Supabase Auth, Postgres Row Level Security, and per-user JWT on every API request.
 - 🌏 **Bilingual UI**: English and Vietnamese.
 - 📱 **Responsive**: bottom tab bar on mobile, expanded sidebar on desktop.
@@ -135,7 +135,7 @@ cp frontend/.env.example frontend/.env.local
 cp backend/.env.example backend/.env
 ```
 
-Then apply the SQL files in `supabase/migrations` to your Supabase project in order (`0001` to `0006`).
+Then apply all pending SQL files in `supabase/migrations` to your Supabase project in order.
 
 ### Run
 
@@ -208,6 +208,8 @@ Migrations live in [`supabase/migrations`](./supabase/migrations) and must be ap
 | `0004_jobs_archive_and_one_claim.sql` | Job archiving and single claim rule |
 | `0005_shift_integrity.sql` | Shift overlap protection |
 | `0006_public_holidays.sql` | Public holidays by state (2026–2027) |
+| `0007`–`0011` | Column grants, integrity, job schedules, savings and payslip hours |
+| `0012_payslip_reconciliation.sql` | Optional gross and PAYG amounts on payslips |
 
 The API uses the user's JWT, so RLS applies to every query. Pay periods and shifts are written through the `create_period` and `save_day` functions.
 
@@ -333,7 +335,7 @@ Thuế được tính theo **công thức PAYG withholding của ATO** (Schedule
 - 🎉 **Ngày lễ và overtime**: đánh dấu public holiday và số giờ overtime cho từng ca.
 - 🧮 **Engine PAYG withholding**: scale 1, 2, 3, 5, 6, kỳ lương weekly, fortnightly, monthly, study/training loan, tax offset, tiền tính bằng cent và làm tròn half-up.
 - 📊 **Báo cáo**: chọn khoảng ngày bất kỳ, xem tổng giờ, thu nhập ước tính và chi tiết theo job và khung giờ.
-- ✅ **Đối chiếu payslip**: nhập giờ theo từng khung giờ và net thực nhận để so với ước tính.
+- ✅ **Đối chiếu payslip**: so sánh giờ theo từng khung, gross, PAYG và net thực nhận với ước tính. Chỉ nhập những số liệu đang có; số 0 được đối chiếu, ô trống thì không.
 - 🔒 **Bảo mật**: Supabase Auth, Row Level Security, JWT của user trên mọi request API.
 - 🌏 **Giao diện song ngữ**: tiếng Anh và tiếng Việt.
 - 📱 **Responsive**: tab bar đáy trên mobile, sidebar mở rộng trên laptop.
@@ -401,7 +403,7 @@ cp frontend/.env.example frontend/.env.local
 cp backend/.env.example backend/.env
 ```
 
-Sau đó áp các file SQL trong `supabase/migrations` lên project Supabase theo thứ tự (`0001` đến `0006`).
+Sau đó áp lần lượt các migration SQL chưa chạy trong `supabase/migrations` lên project Supabase.
 
 ### Chạy
 
@@ -464,7 +466,7 @@ npm run dev:mock -w frontend
 
 ## Cơ sở dữ liệu
 
-Migration nằm ở [`supabase/migrations`](./supabase/migrations), áp theo thứ tự `0001` đến `0006` lên project Supabase. API dùng JWT của user nên RLS luôn có hiệu lực. Ghi kỳ và ghi ca đi qua hàm `create_period` và `save_day`.
+Migration nằm ở [`supabase/migrations`](./supabase/migrations), áp theo thứ tự. Migration `0012_payslip_reconciliation.sql` bổ sung gross và PAYG trên phiếu lương. API dùng JWT của user nên RLS luôn có hiệu lực. Ghi kỳ và ghi ca đi qua hàm `create_period` và `save_day`.
 
 ## Triển khai
 

@@ -7,9 +7,16 @@ export type HistoryMonthGroup = {
   periods: Period[]
 }
 
-/** Pay periods that have ended and contain at least one shift. */
+export function hasPayslipDetails(period: Period): boolean {
+  return period.actual != null || period.actualGrossCents != null || period.actualPaygCents != null ||
+    Object.keys(period.actualMinutes ?? {}).length > 0
+}
+
+/** Keep a saved payslip accessible even if its last shift was removed. */
 export function completedPeriods(periods: Period[], today: string): Period[] {
-  return periods.filter((period) => period.end < today && Object.keys(period.shifts).length > 0)
+  return periods.filter(period =>
+    period.end < today && (Object.keys(period.shifts).length > 0 || hasPayslipDetails(period)),
+  )
 }
 
 export function sortPeriods(periods: Period[], order: HistorySort): Period[] {

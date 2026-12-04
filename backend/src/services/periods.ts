@@ -128,7 +128,11 @@ export function rawPeriodFromRows(period: Row, shiftRows: Row[]): RawPeriodDto {
     paymentDate: period.payment_date ?? period.end_date,
     payCycle: period.pay_cycle,
     actualCents: period.actual_net_cents ?? null,
-    actualMinutes: (period.actual_minutes ?? null) as ActualMinutesDto,
+    actualGrossCents: period.actual_gross_cents ?? null,
+    actualPaygCents: period.actual_payg_cents ?? null,
+    actualMinutes: (period.actual_minutes && Object.keys(period.actual_minutes).length
+      ? period.actual_minutes
+      : null) as ActualMinutesDto,
     shifts,
   }
 }

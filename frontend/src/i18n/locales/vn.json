@@ -421,7 +421,7 @@
     "filterLabel": "Lọc theo job",
     "filterAll": "Tất cả job",
     "paydayPending": "Ngày trả lương {{date}}",
-    "hoursReconciled": "Đã đối chiếu giờ",
+    "detailsEntered": "Đã nhập thông tin phiếu lương",
     "projected": "Kỳ này chưa có ca",
     "sheet": {
       "title": "Đối chiếu phiếu lương",
@@ -432,8 +432,21 @@
       "colPayslip": "Payslip",
       "colDiff": "Lệch",
       "totalHours": "Tổng giờ",
-      "actualNet": "Số tiền thực nhận",
-      "netVariance": "Chênh lệch {{amount}}",
+      "hourValue": "{{hours}} giờ",
+      "moneyTitle": "Các khoản trên phiếu lương (không bắt buộc)",
+      "colAmount": "Khoản",
+      "amount": {
+        "gross": "Lương trước thuế (gross)",
+        "payg": "Thuế đã khấu trừ (PAYG)",
+        "net": "Số tiền thực nhận"
+      },
+      "short": { "gross": "Gross", "payg": "PAYG", "net": "Net" },
+      "matches": "{{item}} khớp",
+      "higher": "{{item}} trên phiếu lương cao hơn ước tính {{amount}}",
+      "lower": "{{item}} trên phiếu lương thấp hơn ước tính {{amount}}",
+      "invalidHours": "Nhập số giờ không âm, ví dụ 7,5.",
+      "invalidMoney": "Nhập số tiền từ $0 đến $10.000.000, tối đa hai chữ số sau dấu thập phân.",
+      "saveError": "Chưa lưu được phiếu lương. Dữ liệu vừa nhập vẫn còn; hãy thử lại.",
       "save": "Lưu phiếu lương"
     }
   },

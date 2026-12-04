@@ -44,6 +44,8 @@ export type Period = {
   shifts: Record<string, Shift>
   /** Net amount received, in dollars. */
   actual?: number
+  actualGrossCents?: number
+  actualPaygCents?: number
   /** Minutes per hour kind from the real payslip. */
   actualMinutes?: ActualMinutesDto
   /** Absent only on the marketing sample data. */

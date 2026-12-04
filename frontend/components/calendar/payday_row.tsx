@@ -13,7 +13,7 @@ export type PaydayRowProps = {
   net: number
   projected?: boolean
   actual?: number
-  hoursReconciled?: boolean
+  detailsEntered?: boolean
   showRange?: boolean
   disabled?: boolean
   onClick?: () => void
@@ -30,7 +30,7 @@ export function PaydayRow({
   net,
   projected,
   actual,
-  hoursReconciled,
+  detailsEntered,
   showRange = false,
   disabled,
   onClick,
@@ -74,8 +74,8 @@ export function PaydayRow({
           {t('timesheet.periods.actual')}: ${formatMoney(actual)}
         </span>
       ) : null}
-      {hoursReconciled ? (
-        <span className="mt-1 block text-[11px] text-[#C8E664]">{t('payslip.hoursReconciled')}</span>
+      {detailsEntered ? (
+        <span className="mt-1 block text-[11px] text-[#C8E664]">{t('payslip.detailsEntered')}</span>
       ) : null}
       {projected ? (
         <span className="mt-1 block text-[11px] text-[#71717A]">{t('payslip.projected')}</span>

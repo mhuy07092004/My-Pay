@@ -4,34 +4,38 @@ import { createApp } from './app'
 import type { AppDeps, Db } from './deps'
 import { clearRulesCache } from './services/periods'
 
-type Rows = Record<string, unknown[]>
+type Row = Record<string, unknown>
+type Rows = Record<string, Row[]>
 
-/** Minimal in-memory stand-in for a Supabase client: ignores filters, returns fixtures. */
+/** In-memory Supabase queries with equality filters and persisted inserts/updates. */
 function fakeDb(
   tables: Rows,
   inserted: Array<{ table: string; row: unknown }> = [],
   rpcs: Array<{ fn: string; args: unknown }> = [],
 ): Db {
   const from = (table: string) => {
-    let mode: 'select' | 'insert' = 'select'
-    let payload: unknown = null
+    let update: Row | undefined
+    const filters: [string, unknown][] = []
     const chain: Record<string, unknown> = {}
-    const result = () => {
-      const rows = mode === 'insert' ? [payload] : (tables[table] ?? [])
-      return { rows }
-    }
     const done = (one: boolean) => {
-      const { rows } = result()
+      const rows = (tables[table] ?? []).filter((row) => filters.every(([key, value]) => row[key] === value))
+      if (update) for (const row of rows) Object.assign(row, update)
       return Promise.resolve({ data: one ? (rows[0] ?? null) : rows, error: null })
     }
-    for (const m of ['select', 'eq', 'in', 'is', 'order', 'gt', 'lte', 'range', 'limit', 'update', 'delete', 'upsert']) {
+    for (const m of ['select', 'in', 'is', 'order', 'gt', 'lte', 'range', 'limit', 'delete', 'upsert']) {
       chain[m] = () => chain
     }
-    chain.insert = (row: unknown) => {
-      mode = 'insert'
-      payload = { id: '11111111-1111-4111-8111-111111111111', ...(row as object) }
+    chain.eq = (key: string, value: unknown) => {
+      filters.push([key, value])
+      return chain
+    }
+    chain.update = (patch: Row) => {
+      update = patch
+      return chain
+    }
+    chain.insert = (row: Row) => {
       inserted.push({ table, row })
-      tables[table] = [payload]
+      tables[table] = [{ id: '11111111-1111-4111-8111-111111111111', ...row }]
       return chain
     }
     chain.single = () => done(true)
@@ -181,7 +185,7 @@ describe('bootstrap', () => {
   it('returns one payload and refuses caches', async () => {
     const { app } = makeApp({
       profiles: [{ id: 'user-1', first_name: 'Ada', last_name: 'Lovelace', state: 'VIC' }],
-      tax_profiles: [{ residency: 'resident' }],
+      tax_profiles: [{ user_id: 'user-1', residency: 'resident' }],
       jobs: [
         {
           id: 'j1',
@@ -206,7 +210,7 @@ describe('bootstrap', () => {
         },
       ],
       shifts: [],
-      public_holidays: [{ holiday_date: '2026-11-03', name: 'Cup Day', starts_at: null }],
+      public_holidays: [{ state: 'VIC', holiday_date: '2026-11-03', name: 'Cup Day', starts_at: null }],
     })
     const res = await request(app).get('/api/bootstrap').set(auth)
     expect(res.status).toBe(200)
@@ -231,12 +235,84 @@ describe('bootstrap', () => {
         paymentDate: '2026-11-11',
         payCycle: 'weekly',
         actualCents: null,
+        actualGrossCents: null,
+        actualPaygCents: null,
         actualMinutes: null,
         shifts: [],
       },
     ])
     expect(res.body.periods[0].totals).toBeUndefined()
     expect(Array.isArray(res.body.coeffSets)).toBe(true)
+  })
+})
+
+describe('period payslip actuals', () => {
+  const id = '11111111-1111-4111-8111-111111111111'
+  const path = `/api/periods/${id}`
+  function fixture() {
+    const row: Row = {
+      id, job_id: 'j1', start_date: '2026-11-02', end_date: '2026-11-15',
+      pay_cycle: 'fortnightly', actual_net_cents: 48001,
+    }
+    const { app } = makeApp({
+      pay_periods: [row],
+      tax_withholding_coefficients: [
+        { effective_from: '2026-07-01', scale: 2, seq: 1, lt: null, a: '0', b: '0' },
+      ],
+    })
+    return { app, row }
+  }
+
+  it('roundtrips partial edits, zero, replacement maps and clears through GET and bootstrap', async () => {
+    const { app, row } = fixture()
+    const patch = (body: Row) => request(app).patch(path).set(auth).send(body).expect(200)
+    const checkReads = async (expected: Row) => {
+      expect(row).toMatchObject({
+        actual_net_cents: expected.actualCents,
+        actual_gross_cents: expected.actualGrossCents,
+        actual_payg_cents: expected.actualPaygCents,
+      })
+      expect(row.actual_minutes).toEqual(expected.actualMinutes)
+      const get = await request(app).get(path).set(auth).expect(200)
+      const list = await request(app).get('/api/periods').set(auth).expect(200)
+      const bootstrap = await request(app).get('/api/bootstrap').set(auth).expect(200)
+      for (const period of [get.body.period, list.body.periods[0], bootstrap.body.periods[0]]) {
+        expect(period).toMatchObject(expected)
+        expect(period.actualMinutes).toEqual(expected.actualMinutes)
+      }
+    }
+
+    await patch({ actualGrossCents: 1_000_000_000, actualMinutes: { weekday: 14 * 24 * 60, night1: 0 } })
+    const updated = await patch({ actualPaygCents: 0 })
+    const first = {
+      actualCents: 48001, actualGrossCents: 1_000_000_000, actualPaygCents: 0,
+      actualMinutes: { weekday: 14 * 24 * 60, night1: 0 },
+    }
+    expect(updated.body.period).toMatchObject(first)
+    await checkReads(first)
+    await patch({ actualCents: 0, actualGrossCents: null, actualMinutes: { sunday: 0 } })
+    const second = { actualCents: 0, actualGrossCents: null, actualPaygCents: 0, actualMinutes: { sunday: 0 } }
+    await checkReads(second)
+    await patch({ actualMinutes: {} })
+    await checkReads({ ...second, actualMinutes: null })
+    await patch({ actualMinutes: { otFirst2: 15 } })
+    const cleared = { actualCents: null, actualGrossCents: null, actualPaygCents: null, actualMinutes: null }
+    await patch(cleared)
+    await checkReads(cleared)
+  })
+
+  it.each([
+    { actualCents: -1 }, { actualGrossCents: 10.1 }, { actualPaygCents: 1_000_000_001 },
+    { actualGrossCents: '0' }, { actualMinutes: { weekday: 0.1 } },
+    { actualMinutes: { night2: -1 } }, { actualMinutes: { sunday: Number.MAX_SAFE_INTEGER + 1 } },
+    { actualMinutes: { invalid: 0 } }, { actualMinutes: [] },
+  ])('rejects invalid values atomically: %j', async (invalid) => {
+    const { app } = fixture()
+    await request(app).patch(path).set(auth).send({ actualCents: 123, ...invalid }).expect(400)
+    const get = await request(app).get(path).set(auth).expect(200)
+    expect(get.body.period).toMatchObject({
+      actualCents: 48001, actualGrossCents: null, actualPaygCents: null, actualMinutes: null,
+    })
   })
 })
 

@@ -151,18 +151,15 @@ export async function saveDay(isoDate: string, shift: Shift | null): Promise<Sav
   })
 }
 
-export type PayslipInput = {
-  actual?: number
-  actualMinutes?: Record<string, number> | null
-}
+/** PATCH: omit a field to keep it, send null to clear it. */
+export type PayslipInput = Partial<Pick<RawPeriodDto,
+  'actualCents' | 'actualGrossCents' | 'actualPaygCents' | 'actualMinutes'
+>>
 
 export async function savePayslip(periodId: string, input: PayslipInput): Promise<PeriodPayload> {
   const { period } = await api<{ period: PeriodPayload }>(`/periods/${periodId}`, {
     method: 'PATCH',
-    body: {
-      actualCents: input.actual === undefined ? null : Math.round(input.actual * 100),
-      actualMinutes: input.actualMinutes ?? null,
-    },
+    body: input,
   })
   return period
 }
