@@ -453,6 +453,8 @@
     "delete": "Delete",
     "deleteConfirm": "Confirm",
     "validation": "Enter a name and a price above zero.",
+    "saveError": "Could not save. Please try again.",
+    "deleteError": "Could not delete. Please try again.",
     "hoursPreview": "Hours to earn",
     "noTaxNote": "Estimates use your pay rates before tax.",
     "noJobs": "Add a job in Settings to see hour estimates.",

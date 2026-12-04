@@ -19,6 +19,7 @@ export function SavingCard({ saving, rates, jobName, jobColors, onEdit, onDelete
   const { t } = useTranslation()
   const [confirm, setConfirm] = useState(false)
   const [deleting, setDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState(false)
   const breakdowns = jobHoursForPrice(saving.price, rates)
 
   async function remove() {
@@ -27,8 +28,11 @@ export function SavingCard({ saving, rates, jobName, jobColors, onEdit, onDelete
       return
     }
     setDeleting(true)
+    setDeleteError(false)
     try {
       await onDelete()
+    } catch {
+      setDeleteError(true)
     } finally {
       setDeleting(false)
       setConfirm(false)
@@ -65,6 +69,7 @@ export function SavingCard({ saving, rates, jobName, jobColors, onEdit, onDelete
           </button>
         </div>
       </div>
+      {deleteError ? <p className="mt-2 text-sm text-[#EF4444]">{t('calculator.deleteError')}</p> : null}
       <div className="mt-4">
         <JobHours breakdowns={breakdowns} jobName={jobName} jobColors={jobColors} />
       </div>

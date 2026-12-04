@@ -452,6 +452,8 @@
     "delete": "Xóa",
     "deleteConfirm": "Xác nhận",
     "validation": "Nhập tên và giá lớn hơn 0.",
+    "saveError": "Không lưu được. Vui lòng thử lại.",
+    "deleteError": "Không xóa được. Vui lòng thử lại.",
     "hoursPreview": "Số giờ phải làm",
     "noTaxNote": "Ước tính theo mức lương trước thuế.",
     "noJobs": "Thêm job trong Cài đặt để xem số giờ.",

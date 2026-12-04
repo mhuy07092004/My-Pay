@@ -31,7 +31,7 @@ export function SavingForm({
   const [price, setPrice] = useState(initial?.price ?? 0)
   const [note, setNote] = useState(initial?.note ?? '')
   const [saving, setSaving] = useState(false)
-  const [error, setError] = useState(false)
+  const [error, setError] = useState<'validation' | 'saveError' | null>(null)
 
   if (!open) return null
 
@@ -40,9 +40,10 @@ export function SavingForm({
   async function submit() {
     const trimmed = name.trim()
     if (!trimmed || price <= 0) {
-      setError(true)
+      setError('validation')
       return
     }
+    setError(null)
     setSaving(true)
     try {
       await onSave({
@@ -51,6 +52,8 @@ export function SavingForm({
         note: note.trim() || undefined,
       })
       onClose()
+    } catch {
+      setError('saveError')
     } finally {
       setSaving(false)
     }
@@ -83,7 +86,7 @@ export function SavingForm({
             placeholder={t('calculator.notePlaceholder')}
           />
         </div>
-        {error ? <p className="mt-2 text-sm text-[#EF4444]">{t('calculator.validation')}</p> : null}
+        {error ? <p className="mt-2 text-sm text-[#EF4444]">{t(`calculator.${error}`)}</p> : null}
         {price > 0 ? (
           <FormSection className="mt-4" title={t('calculator.hoursPreview')}>
             <JobHours breakdowns={breakdowns} jobName={jobName} jobColors={jobColors} />
