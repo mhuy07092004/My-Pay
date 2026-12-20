@@ -367,7 +367,7 @@ export function DebtForm({
           type="button"
           disabled={saving}
           onClick={() => void handleDelete()}
-          className="min-h-11 px-2 text-sm text-[#A1A1AA] hover:text-[#EF4444] disabled:opacity-50"
+          className="min-h-11 px-2 text-sm font-medium text-[#EF4444] hover:text-[#F87171] disabled:opacity-50"
         >
           {confirmDelete ? t('debt.deleteDebtConfirm') : t('debt.deleteDebt')}
         </button>

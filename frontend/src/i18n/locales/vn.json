@@ -525,6 +525,7 @@
     "edit": "Sửa",
     "delete": "Xóa",
     "deleteConfirm": "Xác nhận",
+    "deleteError": "Không xóa được. Thử lại.",
     "validation": "Nhập tên, tổng tiền và ngày bắt đầu.",
     "saveError": "Không lưu được. Thử lại.",
     "upcomingPay": "Lương sắp tới (net ước tính)",

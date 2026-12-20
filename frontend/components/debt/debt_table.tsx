@@ -18,6 +18,7 @@ type DebtTableProps = {
   onToggleOther: () => void
   onRequestMarkPaid: (occurrence: DebtOccurrence, paid: boolean) => void
   onEditDebt: (debt: Debt) => void
+  onDeleteDebt: (debt: Debt) => Promise<void>
   debtById: Map<string, Debt>
   disposableCents: number
   tiers: SavingTier[]
@@ -54,6 +55,56 @@ function cadenceLabel(
   return t('debt.cadenceCustom', { every, unit: t(unitKey) })
 }
 
+function DeleteDebtButton({
+  onDelete,
+  t,
+}: {
+  onDelete: () => Promise<void>
+  t: TFunction
+}) {
+  const [confirm, setConfirm] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+
+  async function remove() {
+    if (!confirm) {
+      setConfirm(true)
+      return
+    }
+    setBusy(true)
+    setFailed(false)
+    try {
+      await onDelete()
+    } catch {
+      setFailed(true)
+      setConfirm(false)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="flex flex-col items-start gap-1">
+      <button
+        type="button"
+        disabled={busy}
+        onClick={(e) => {
+          e.stopPropagation()
+          void remove()
+        }}
+        className={`min-h-10 rounded-lg border px-4 text-sm font-medium disabled:opacity-50 ${
+          confirm
+            ? 'border-[#7F1D1D] bg-[#7F1D1D]/30 text-[#EF4444]'
+            : 'border-[#27272A] text-[#EF4444] hover:bg-[#27272A]'
+        }`}
+      >
+        {confirm ? t('debt.deleteConfirm') : t('debt.delete')}
+      </button>
+      {failed ? <p className="text-xs text-[#EF4444]">{t('debt.deleteError')}</p> : null}
+    </div>
+  )
+}
+
 type DebtRowProps = {
   occurrence: DebtOccurrence
   detail: DebtDetail
@@ -62,6 +113,7 @@ type DebtRowProps = {
   onToggle: () => void
   onRequestMarkPaid: (paid: boolean) => void
   onEdit: () => void
+  onDelete?: () => Promise<void>
   dateFmt: Intl.DateTimeFormat
   t: TFunction
 }
@@ -74,6 +126,7 @@ function DebtRow({
   onToggle,
   onRequestMarkPaid,
   onEdit,
+  onDelete,
   dateFmt,
   t,
 }: DebtRowProps) {
@@ -170,6 +223,7 @@ function DebtRow({
               >
                 {t('debt.edit')}
               </Button>
+              {onDelete ? <DeleteDebtButton onDelete={onDelete} t={t} /> : null}
             </div>
           </td>
         </tr>
@@ -223,6 +277,7 @@ function OtherDebtRow({
   expanded,
   onToggle,
   onEdit,
+  onDelete,
   dateFmt,
   t,
 }: {
@@ -230,6 +285,7 @@ function OtherDebtRow({
   expanded: boolean
   onToggle: () => void
   onEdit: () => void
+  onDelete?: () => Promise<void>
   dateFmt: Intl.DateTimeFormat
   t: TFunction
 }) {
@@ -252,9 +308,12 @@ function OtherDebtRow({
         <tr className="border-b border-[#27272A] bg-[#09090B]">
           <td colSpan={2} className="px-4 py-3">
             <DetailPanel record={detail.record} detail={detail} dateFmt={dateFmt} t={t} />
-            <Button type="button" variant="ghost" size="sm" className="mt-3" onClick={() => onEdit()}>
-              {t('debt.edit')}
-            </Button>
+            <div className="mt-3 flex flex-wrap gap-2">
+              <Button type="button" variant="ghost" size="sm" onClick={() => onEdit()}>
+                {t('debt.edit')}
+              </Button>
+              {onDelete ? <DeleteDebtButton onDelete={onDelete} t={t} /> : null}
+            </div>
           </td>
         </tr>
       ) : null}
@@ -268,6 +327,7 @@ export function DebtTable({
   onToggleOther,
   onRequestMarkPaid,
   onEditDebt,
+  onDeleteDebt,
   debtById,
   disposableCents,
   tiers,
@@ -319,6 +379,7 @@ export function DebtTable({
                   expanded={expandedKey === key}
                   onToggle={() => setExpandedKey((prev) => (prev === key ? null : key))}
                   onRequestMarkPaid={(paid) => onRequestMarkPaid(occurrence, paid)}
+                  onDelete={debt && debt.kind !== 'rent' ? () => onDeleteDebt(debt) : undefined}
                   onEdit={() => {
                     if (debt) onEditDebt(debt)
                     else if (occurrence.kind === 'rent') {
@@ -401,6 +462,7 @@ export function DebtTable({
                     expanded={expandedKey === key}
                     onToggle={() => setExpandedKey((prev) => (prev === key ? null : key))}
                     onEdit={() => debt && onEditDebt(debt)}
+                    onDelete={debt && debt.kind !== 'rent' ? () => onDeleteDebt(debt) : undefined}
                     dateFmt={dateFmt}
                     t={t}
                   />
@@ -435,6 +497,14 @@ export function DebtTable({
                   const debt = debtById.get(occurrence.debtId)
                   if (debt) onEditDebt(debt)
                 }}
+                onDelete={
+                  occurrence.kind === 'rent'
+                    ? undefined
+                    : async () => {
+                        const debt = debtById.get(occurrence.debtId)
+                        if (debt && debt.kind !== 'rent') await onDeleteDebt(debt)
+                      }
+                }
                 dateFmt={dateFmt}
                 t={t}
               />

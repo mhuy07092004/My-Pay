@@ -526,6 +526,7 @@
     "edit": "Edit",
     "delete": "Delete",
     "deleteConfirm": "Confirm",
+    "deleteError": "Could not delete. Please try again.",
     "validation": "Enter a name, total, and start date.",
     "saveError": "Could not save. Please try again.",
     "upcomingPay": "Upcoming pay (estimated net)",
