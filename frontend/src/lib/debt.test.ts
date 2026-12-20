@@ -8,7 +8,9 @@ import {
   installmentNumberFromRemaining,
   occurrencesInRange,
   remainingFromInstallmentNumber,
+  sortDebts,
   type DebtRecord,
+  type SortableDebt,
 } from './debt'
 
 const fortnightlySchedule = {
@@ -125,6 +127,54 @@ describe('monthly end of month', () => {
       nextDueDate: '2026-01-31',
     }
     expect(dueDateForInstallment(debt, 1)).toBe('2026-02-28')
+  })
+})
+
+describe('paid instalments', () => {
+  it('excludes a marked instalment from the pay window', () => {
+    const debt: DebtRecord = {
+      id: 'd',
+      name: 'Bill',
+      totalCents: 40_000,
+      installments: 4,
+      remaining: 4,
+      interval: 'fortnightly',
+      nextDueDate: '2026-12-20',
+      paidInstallments: [2],
+    }
+    const hits = occurrencesInRange(debt, '2026-12-20', '2027-01-15', '2026-12-01')
+    expect(hits.some((h) => h.installment === 2)).toBe(false)
+    expect(hits.some((h) => h.installment === 1)).toBe(true)
+  })
+})
+
+describe('sortDebts', () => {
+  it('orders by amount left descending', () => {
+    const today = '2026-12-10'
+    const debts: SortableDebt[] = [
+      {
+        id: 'a',
+        name: 'A',
+        totalCents: 10_000,
+        installments: 2,
+        remaining: 2,
+        interval: 'fortnightly',
+        nextDueDate: '2026-12-20',
+        createdAt: '2026-01-01',
+      },
+      {
+        id: 'b',
+        name: 'B',
+        totalCents: 100_000,
+        installments: 2,
+        remaining: 2,
+        interval: 'fortnightly',
+        nextDueDate: '2026-12-20',
+        createdAt: '2026-01-02',
+      },
+    ]
+    const sorted = sortDebts(debts, 'amountDesc', today)
+    expect(sorted.map((d) => d.id)).toEqual(['b', 'a'])
   })
 })
 

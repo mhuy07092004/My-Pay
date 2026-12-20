@@ -10,6 +10,7 @@ import {
   getBootstrap,
   listDebts,
   listSavings,
+  setDebtInstallmentPaid,
   updateDebt,
   updateSaving,
   type BootstrapResponse,
@@ -169,6 +170,16 @@ export function useDebts() {
     [email, patch, queryClient],
   )
 
+  const markPaid = useCallback(
+    async (id: string, installment: number, paid: boolean) => {
+      const debt = await setDebtInstallmentPaid(id, installment, paid)
+      const prev = queryClient.getQueryData<Debt[]>(debtsKey(email)) ?? []
+      patch(prev.map((item) => (item.id === id ? debt : item)))
+      return debt
+    },
+    [email, patch, queryClient],
+  )
+
   return {
     debts: query.data ?? [],
     loading: query.isLoading,
@@ -176,6 +187,7 @@ export function useDebts() {
     add,
     update,
     remove,
+    markPaid,
     retry: () => void query.refetch(),
   }
 }

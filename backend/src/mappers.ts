@@ -89,7 +89,14 @@ export type DebtDto = {
   nextDueDate: string
   sectionName: string | null
   sectionColor: string | null
+  paidInstallments: number[]
   createdAt: string
+}
+
+function paidInstallmentsFromRow(row: Row): number[] {
+  const raw = row.paid_installments
+  if (!Array.isArray(raw)) return []
+  return raw.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n >= 1 && n <= 240)
 }
 
 export function debtFromRow(row: Row): DebtDto {
@@ -103,6 +110,7 @@ export function debtFromRow(row: Row): DebtDto {
     nextDueDate: String(row.next_due_date).slice(0, 10),
     sectionName: row.section_name ?? null,
     sectionColor: row.section_color ?? null,
+    paidInstallments: paidInstallmentsFromRow(row),
     createdAt: row.created_at,
   }
 }

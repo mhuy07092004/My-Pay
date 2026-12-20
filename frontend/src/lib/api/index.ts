@@ -252,6 +252,7 @@ type DebtDto = {
   nextDueDate: string
   sectionName: string | null
   sectionColor: string | null
+  paidInstallments: number[]
   createdAt: string
 }
 
@@ -264,6 +265,7 @@ export type Debt = {
   interval: 'weekly' | 'fortnightly' | 'monthly'
   nextDueDate: string
   section: DebtSection | null
+  paidInstallments: number[]
   createdAt: string
 }
 
@@ -280,6 +282,7 @@ function debtFromDto(dto: DebtDto): Debt {
       dto.sectionName && dto.sectionColor
         ? { name: dto.sectionName, color: dto.sectionColor }
         : null,
+    paidInstallments: dto.paidInstallments ?? [],
     createdAt: dto.createdAt,
   }
 }
@@ -338,4 +341,16 @@ export async function updateDebt(id: string, body: DebtInput): Promise<Debt> {
 
 export async function deleteDebt(id: string): Promise<void> {
   await api(`/debts/${id}`, { method: 'DELETE' })
+}
+
+export async function setDebtInstallmentPaid(
+  id: string,
+  installment: number,
+  paid: boolean,
+): Promise<Debt> {
+  const { debt } = await api<{ debt: DebtDto }>(`/debts/${id}/paid`, {
+    method: 'PUT',
+    body: { installment, paid },
+  })
+  return debtFromDto(debt)
 }

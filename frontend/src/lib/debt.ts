@@ -13,6 +13,7 @@ export type DebtRecord = {
   nextDueDate: string
   sectionName?: string | null
   sectionColor?: string | null
+  paidInstallments?: number[]
 }
 
 export type JobSchedule = {
@@ -40,10 +41,20 @@ export type DebtTableResult = {
   upcomingPayday: string
   nextPayday: string
   rows: DebtTableRow[]
-  overdueBeforePay: DebtOccurrence[]
+  paidInWindow: DebtOccurrence[]
   debtTotalCents: number
   remainingCents: number
 }
+
+export type DebtSortMode =
+  | 'remainingAsc'
+  | 'remainingDesc'
+  | 'newest'
+  | 'oldest'
+  | 'amountDesc'
+  | 'amountAsc'
+
+export type SortableDebt = DebtRecord & { createdAt: string }
 
 const CYCLE_DAYS: Record<PayCycle, number> = { weekly: 7, fortnightly: 14 }
 
@@ -135,14 +146,91 @@ function installmentNumber(debt: DebtRecord, k: number): number {
   return debt.installments - debt.remaining + k + 1
 }
 
-/** Remaining installments with due >= today (past dues treated as paid). */
+function paidSet(debt: DebtRecord): Set<number> {
+  return new Set(debt.paidInstallments ?? [])
+}
+
+/** Remaining installments with due >= today, excluding user-marked paid. */
 export function activeInstallmentIndices(debt: DebtRecord, todayIso: string): number[] {
   const today = parseIsoDate(todayIso)
+  const paid = paidSet(debt)
   const out: number[] = []
   for (let k = 0; k < debt.remaining; k++) {
+    const inst = installmentNumber(debt, k)
+    if (paid.has(inst)) continue
     if (parseIsoDate(dueDateForInstallment(debt, k)) >= today) out.push(k)
   }
   return out
+}
+
+export function debtTotalLeftCents(debt: DebtRecord, todayIso: string): number {
+  let sum = 0
+  for (const k of activeInstallmentIndices(debt, todayIso)) {
+    sum += installmentCents(debt, installmentNumber(debt, k))
+  }
+  return sum
+}
+
+export function sortDebts(debts: SortableDebt[], mode: DebtSortMode, todayIso: string): SortableDebt[] {
+  const copy = [...debts]
+  copy.sort((a, b) => {
+    switch (mode) {
+      case 'newest':
+        return b.createdAt.localeCompare(a.createdAt)
+      case 'oldest':
+        return a.createdAt.localeCompare(b.createdAt)
+      case 'remainingAsc':
+        return (
+          activeInstallmentIndices(a, todayIso).length -
+          activeInstallmentIndices(b, todayIso).length
+        )
+      case 'remainingDesc':
+        return (
+          activeInstallmentIndices(b, todayIso).length -
+          activeInstallmentIndices(a, todayIso).length
+        )
+      case 'amountDesc':
+        return debtTotalLeftCents(b, todayIso) - debtTotalLeftCents(a, todayIso)
+      case 'amountAsc':
+        return debtTotalLeftCents(a, todayIso) - debtTotalLeftCents(b, todayIso)
+      default:
+        return 0
+    }
+  })
+  return copy
+}
+
+function occurrenceAt(debt: DebtRecord, k: number): DebtOccurrence {
+  const inst = installmentNumber(debt, k)
+  return {
+    debtId: debt.id,
+    name: debt.name,
+    dueDate: dueDateForInstallment(debt, k),
+    installment: inst,
+    installments: debt.installments,
+    amountCents: installmentCents(debt, inst),
+    sectionColor: debt.sectionColor,
+  }
+}
+
+export function paidOccurrencesInRange(
+  debt: DebtRecord,
+  fromInclusive: string,
+  toExclusive: string,
+): DebtOccurrence[] {
+  const paid = paidSet(debt)
+  if (paid.size === 0) return []
+  const from = parseIsoDate(fromInclusive)
+  const to = parseIsoDate(toExclusive)
+  const list: DebtOccurrence[] = []
+  for (let k = 0; k < debt.remaining; k++) {
+    const inst = installmentNumber(debt, k)
+    if (!paid.has(inst)) continue
+    const due = parseIsoDate(dueDateForInstallment(debt, k))
+    if (due < from || due >= to) continue
+    list.push(occurrenceAt(debt, k))
+  }
+  return list.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.name.localeCompare(b.name))
 }
 
 export function occurrencesInRange(
@@ -157,43 +245,7 @@ export function occurrencesInRange(
   for (const k of activeInstallmentIndices(debt, todayIso)) {
     const due = parseIsoDate(dueDateForInstallment(debt, k))
     if (due < from || due >= to) continue
-    const inst = installmentNumber(debt, k)
-    list.push({
-      debtId: debt.id,
-      name: debt.name,
-      dueDate: toIsoDate(due),
-      installment: inst,
-      installments: debt.installments,
-      amountCents: installmentCents(debt, inst),
-      sectionColor: debt.sectionColor,
-    })
-  }
-  return list.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.name.localeCompare(b.name))
-}
-
-export function overdueBeforePayday(
-  debts: DebtRecord[],
-  paydayIso: string,
-  todayIso: string,
-): DebtOccurrence[] {
-  const payday = parseIsoDate(paydayIso)
-  const today = parseIsoDate(todayIso)
-  const list: DebtOccurrence[] = []
-  for (const debt of debts) {
-    for (const k of activeInstallmentIndices(debt, todayIso)) {
-      const due = parseIsoDate(dueDateForInstallment(debt, k))
-      if (due >= payday || due < today) continue
-      const inst = installmentNumber(debt, k)
-      list.push({
-        debtId: debt.id,
-        name: debt.name,
-        dueDate: toIsoDate(due),
-        installment: inst,
-        installments: debt.installments,
-        amountCents: installmentCents(debt, inst),
-        sectionColor: debt.sectionColor,
-      })
-    }
+    list.push({ ...occurrenceAt(debt, k), dueDate: toIsoDate(due) })
   }
   return list.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.name.localeCompare(b.name))
 }
@@ -222,10 +274,13 @@ export function buildDebtTable(input: {
   const netCents = estimatedNetCents(periods, jobId, upcomingPayday)
 
   const deduct: DebtOccurrence[] = []
+  const paidInWindow: DebtOccurrence[] = []
   for (const debt of debts) {
     deduct.push(...occurrencesInRange(debt, upcomingPayday, nextPay, todayIso))
+    paidInWindow.push(...paidOccurrencesInRange(debt, upcomingPayday, nextPay))
   }
   deduct.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.name.localeCompare(b.name))
+  paidInWindow.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.name.localeCompare(b.name))
 
   const debtTotalCents = deduct.reduce((sum, row) => sum + row.amountCents, 0)
   const remainingCents = netCents - debtTotalCents
@@ -240,7 +295,7 @@ export function buildDebtTable(input: {
     upcomingPayday,
     nextPayday: nextPay,
     rows,
-    overdueBeforePay: overdueBeforePayday(debts, upcomingPayday, todayIso),
+    paidInWindow,
     debtTotalCents,
     remainingCents,
   }
@@ -301,12 +356,7 @@ export function debtSummary(input: {
 
 /** Installments already settled by date, plus those paid before tracking. */
 export function completedInstallmentCount(debt: DebtRecord, todayIso: string): number {
-  let skippedByDate = 0
-  const today = parseIsoDate(todayIso)
-  for (let k = 0; k < debt.remaining; k++) {
-    if (parseIsoDate(dueDateForInstallment(debt, k)) < today) skippedByDate++
-  }
-  return debt.installments - debt.remaining + skippedByDate
+  return debt.installments - activeInstallmentIndices(debt, todayIso).length
 }
 
 export function isDebtComplete(debt: DebtRecord, todayIso: string): boolean {

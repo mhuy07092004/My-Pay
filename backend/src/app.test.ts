@@ -482,6 +482,34 @@ describe('primary job', () => {
   })
 })
 
+describe('debt paid instalments', () => {
+  const debtId = '22222222-2222-4222-8222-222222222222'
+
+  it('marks an instalment paid', async () => {
+    const { app } = makeApp({
+      debts: [
+        {
+          id: debtId,
+          name: 'AfterPay',
+          total_cents: 100_00,
+          installments: 4,
+          remaining: 4,
+          due_interval: 'fortnightly',
+          next_due_date: '2026-12-20',
+          paid_installments: [],
+          created_at: '2026-11-01T00:00:00.000Z',
+        },
+      ],
+    })
+    const res = await request(app)
+      .put(`/api/debts/${debtId}/paid`)
+      .set(auth)
+      .send({ installment: 2, paid: true })
+    expect(res.status).toBe(200)
+    expect(res.body.debt.paidInstallments).toEqual([2])
+  })
+})
+
 describe('debts validation', () => {
   it('400 on a malformed debt body', async () => {
     const { app } = makeApp({ debts: [] })

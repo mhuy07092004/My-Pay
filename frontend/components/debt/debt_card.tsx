@@ -30,6 +30,7 @@ function toRecord(debt: Debt): DebtRecord {
     nextDueDate: debt.nextDueDate,
     sectionName: debt.section?.name ?? null,
     sectionColor: debt.section?.color ?? null,
+    paidInstallments: debt.paidInstallments,
   }
 }
 

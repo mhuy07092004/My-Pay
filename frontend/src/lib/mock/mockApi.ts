@@ -83,6 +83,7 @@ type StoredDebt = {
   nextDueDate: string
   sectionName: string | null
   sectionColor: string | null
+  paidInstallments: number[]
   createdAt: string
 }
 
@@ -603,6 +604,7 @@ function migrateStore(store: Store) {
   for (const debt of store.debts) {
     debt.sectionName ??= null
     debt.sectionColor ??= null
+    if (!Array.isArray(debt.paidInstallments)) debt.paidInstallments = []
   }
   ensureMockPrimary(store)
 }
@@ -973,9 +975,25 @@ function dispatch(
     const debt: StoredDebt = {
       id: crypto.randomUUID(),
       ...body,
+      paidInstallments: [],
       createdAt: new Date().toISOString(),
     }
     store.debts.unshift(debt)
+    return { debt }
+  }
+
+  const debtPaidMatch = /^\/debts\/([^/]+)\/paid$/.exec(pathname)
+  if (debtPaidMatch && method === 'PUT') {
+    const debt = findDebt(store, debtPaidMatch[1])
+    if (!isRecord(options.body)) fail(400, 'invalid')
+    const installment = Number(options.body.installment)
+    const paid = options.body.paid
+    if (!Number.isInteger(installment) || installment < 1 || installment > debt.installments) fail(400, 'invalid')
+    if (typeof paid !== 'boolean') fail(400, 'invalid')
+    const set = new Set(debt.paidInstallments)
+    if (paid) set.add(installment)
+    else set.delete(installment)
+    debt.paidInstallments = [...set].sort((a, b) => a - b)
     return { debt }
   }
 
@@ -984,6 +1002,7 @@ function dispatch(
     const debt = findDebt(store, debtMatch[1])
     const body = readDebtBody(options.body)
     Object.assign(debt, body)
+    debt.paidInstallments = debt.paidInstallments.filter((n) => n <= body.installments)
     return { debt }
   }
   if (debtMatch && method === 'DELETE') {

@@ -77,6 +77,11 @@ export function debtsRouter(): Router {
   router.patch('/debts/:id', async (req, res) => {
     const id = idParam.parse(req.params.id)
     const body = debtInput.parse(req.body)
+    const existing = check(
+      await req.db!.from('debts').select('paid_installments').eq('id', id).maybeSingle(),
+    )
+    if (!existing) throw new AppError(404, 'not_found')
+    const trimmedPaid = debtFromRow(existing).paidInstallments.filter((n) => n <= body.installments)
     const updated = check(
       await req
         .db!.from('debts')
@@ -87,6 +92,7 @@ export function debtsRouter(): Router {
           remaining: body.remaining,
           due_interval: body.interval,
           next_due_date: body.nextDueDate,
+          paid_installments: trimmedPaid,
           ...sectionColumns(body),
         })
         .eq('id', id)
@@ -94,6 +100,33 @@ export function debtsRouter(): Router {
         .single(),
     )
     if (!updated) throw new AppError(404, 'not_found')
+    res.json({ debt: debtFromRow(updated) })
+  })
+
+  router.put('/debts/:id/paid', async (req, res) => {
+    const id = idParam.parse(req.params.id)
+    const { installment, paid } = z
+      .object({
+        installment: z.number().int().min(1).max(240),
+        paid: z.boolean(),
+      })
+      .parse(req.body)
+    const row = check(await req.db!.from('debts').select('*').eq('id', id).maybeSingle())
+    if (!row) throw new AppError(404, 'not_found')
+    const debt = debtFromRow(row)
+    if (installment > debt.installments) throw new AppError(400, 'invalid_request')
+    const set = new Set(debt.paidInstallments)
+    if (paid) set.add(installment)
+    else set.delete(installment)
+    const next = [...set].sort((a, b) => a - b)
+    const updated = check(
+      await req
+        .db!.from('debts')
+        .update({ paid_installments: next })
+        .eq('id', id)
+        .select('*')
+        .single(),
+    )
     res.json({ debt: debtFromRow(updated) })
   })
 
