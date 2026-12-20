@@ -102,6 +102,35 @@ export function dueDateForInstallment(debt: DebtRecord, k: number): string {
   return toIsoDate(addMonthsClamped(anchor, k))
 }
 
+/** First payment date for a debt whose stored next due is the current remaining anchor. */
+export function startDateFromDebt(
+  debt: Pick<DebtRecord, 'installments' | 'remaining' | 'interval' | 'nextDueDate'>,
+): string {
+  const paidBefore = debt.installments - debt.remaining
+  if (paidBefore <= 0) return debt.nextDueDate
+  const anchor = parseIsoDate(debt.nextDueDate)
+  if (debt.interval === 'weekly') return toIsoDate(addDays(anchor, -paidBefore * 7))
+  if (debt.interval === 'fortnightly') return toIsoDate(addDays(anchor, -paidBefore * 14))
+  return toIsoDate(addMonthsClamped(anchor, -paidBefore))
+}
+
+export function scheduleFromStart(input: {
+  totalCents: number
+  installments: number
+  interval: DebtInterval
+  startDate: string
+}): DebtRecord {
+  return {
+    id: '',
+    name: '',
+    totalCents: input.totalCents,
+    installments: input.installments,
+    remaining: input.installments,
+    interval: input.interval,
+    nextDueDate: input.startDate,
+  }
+}
+
 function installmentNumber(debt: DebtRecord, k: number): number {
   return debt.installments - debt.remaining + k + 1
 }
@@ -238,33 +267,35 @@ export type DebtSummary = {
 export function debtSummary(input: {
   totalCents: number
   installments: number
-  currentInstallment: number
   interval: DebtInterval
-  nextDueDate: string
+  startDate: string
+  todayIso: string
 }): DebtSummary {
   const installments = Math.max(1, Math.floor(input.installments))
-  const current = Math.min(Math.max(1, Math.floor(input.currentInstallment)), installments)
-  const remaining = remainingFromInstallmentNumber(installments, current)
-  const debt: DebtRecord = {
-    id: '',
-    name: '',
+  const debt = scheduleFromStart({
     totalCents: input.totalCents,
     installments,
-    remaining,
     interval: input.interval,
-    nextDueDate: input.nextDueDate,
-  }
+    startDate: input.startDate,
+  })
+  const active = activeInstallmentIndices(debt, input.todayIso)
+  const alreadyPaidCount = installments - active.length
   let totalLeftCents = 0
-  for (let inst = current; inst <= installments; inst++) {
-    totalLeftCents += installmentCents(debt, inst)
+  for (const k of active) {
+    totalLeftCents += installmentCents(debt, k + 1)
   }
+  const nextK = active[0]
+  const nextPaymentDate =
+    nextK !== undefined ? dueDateForInstallment(debt, nextK) : dueDateForInstallment(debt, installments - 1)
+  const perInstallmentCents =
+    nextK !== undefined ? installmentCents(debt, nextK + 1) : installmentCents(debt, installments)
   return {
-    perInstallmentCents: installmentCents(debt, current),
+    perInstallmentCents,
     totalLeftCents,
-    installmentsLeft: remaining,
-    alreadyPaidCount: current - 1,
-    nextPaymentDate: input.nextDueDate,
-    lastPaymentDate: dueDateForInstallment(debt, remaining - 1),
+    installmentsLeft: active.length,
+    alreadyPaidCount,
+    nextPaymentDate,
+    lastPaymentDate: dueDateForInstallment(debt, installments - 1),
   }
 }
 

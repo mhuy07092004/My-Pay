@@ -3,6 +3,7 @@ import {
   buildDebtTable,
   debtSummary,
   dueDateForInstallment,
+  startDateFromDebt,
   installmentCents,
   installmentNumberFromRemaining,
   occurrencesInRange,
@@ -22,19 +23,32 @@ describe('installment helpers', () => {
     expect(installmentNumberFromRemaining(4, 3)).toBe(2)
   })
 
-  it('totals left from selected installment', () => {
+  it('totals left from start date and today', () => {
     const summary = debtSummary({
       totalCents: 400_00,
       installments: 4,
-      currentInstallment: 2,
       interval: 'fortnightly',
-      nextDueDate: '2026-12-20',
+      startDate: '2026-12-06',
+      todayIso: '2026-12-20',
     })
     expect(summary.alreadyPaidCount).toBe(1)
     expect(summary.installmentsLeft).toBe(3)
     expect(summary.totalLeftCents).toBe(300_00)
     expect(summary.nextPaymentDate).toBe('2026-12-20')
     expect(summary.lastPaymentDate).toBe('2027-01-17')
+  })
+})
+
+describe('startDateFromDebt', () => {
+  it('rewinds fortnightly from the stored next due anchor', () => {
+    expect(
+      startDateFromDebt({
+        installments: 4,
+        remaining: 3,
+        interval: 'fortnightly',
+        nextDueDate: '2026-12-20',
+      }),
+    ).toBe('2026-12-06')
   })
 })
 

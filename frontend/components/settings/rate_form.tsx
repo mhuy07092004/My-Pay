@@ -67,6 +67,12 @@ export function RateForm({ initial, onConfirm, onCancel }: RateFormProps) {
   const [payCycle, setPayCycle] = useState<'weekly' | 'fortnightly'>(initial?.payCycle ?? 'fortnightly')
   const [scheduleStart, setScheduleStart] = useState(initial?.scheduleStart || defaults.start)
   const [payDate, setPayDate] = useState(initial?.payDate || defaults.pay)
+  const activeRates = rates.filter((rate) => !rate.archived)
+  const soleActiveJob = activeRates.length === 1 && activeRates[0]?.id === initial?.id
+  const firstJob = !initial && activeRates.length === 0
+  const [isPrimary, setIsPrimary] = useState(
+    initial?.isPrimary ?? soleActiveJob ?? firstJob,
+  )
   const isForeign = taxProfile.residency === 'foreign'
   const [claimTft, setClaimTft] = useState(
     initial?.claimsTaxFreeThreshold ??
@@ -166,6 +172,7 @@ export function RateForm({ initial, onConfirm, onCancel }: RateFormProps) {
         level,
         age,
         claimsTaxFreeThreshold: !isForeign && claimTft,
+        isPrimary,
         payCycle,
         scheduleStart,
         payDate,
@@ -342,6 +349,23 @@ export function RateForm({ initial, onConfirm, onCancel }: RateFormProps) {
       ) : null}
 
       <h3 className="mt-6 text-sm font-semibold text-[#A1A1AA]">{t('settings.rates.scheduleTitle')}</h3>
+      <div className="mt-3 rounded-lg border border-[#27272A] bg-[#18181B] p-4">
+        <label className="flex cursor-pointer items-start gap-3 text-sm text-[#F4F4F5]">
+          <input
+            type="checkbox"
+            checked={isPrimary}
+            disabled={soleActiveJob || firstJob}
+            onChange={(e) => setIsPrimary(e.target.checked)}
+            className="mt-0.5 h-5 w-5 shrink-0 accent-[#C8E664] sm:h-4 sm:w-4"
+          />
+          <span>
+            <span className="font-medium">{t('settings.rates.claimPrimary')}</span>
+            <span className="mt-1 block text-xs font-normal text-[#71717A]">
+              {t('settings.rates.claimPrimaryHint')}
+            </span>
+          </span>
+        </label>
+      </div>
       <div className="mt-3 grid gap-4 md:grid-cols-2">
         <Select
           label={t('settings.rates.payCycle')}

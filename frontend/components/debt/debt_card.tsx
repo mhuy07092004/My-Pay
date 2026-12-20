@@ -4,9 +4,8 @@ import type { Debt } from '../../src/lib/api'
 import {
   activeInstallmentIndices,
   completedInstallmentCount,
-  debtSummary,
   dueDateForInstallment,
-  installmentNumberFromRemaining,
+  installmentCents,
   isDebtComplete,
   type DebtRecord,
 } from '../../src/lib/debt'
@@ -45,13 +44,10 @@ export function DebtCard({ debt, todayIso, onOpen }: DebtCardProps) {
   const nextDueDate = active.length > 0 ? dueDateForInstallment(record, active[0]) : null
   const progressPct = debt.installments > 0 ? Math.min(100, (done / debt.installments) * 100) : 0
 
-  const summary = debtSummary({
-    totalCents: record.totalCents,
-    installments: debt.installments,
-    currentInstallment: installmentNumberFromRemaining(debt.installments, debt.remaining),
-    interval: debt.interval,
-    nextDueDate: debt.nextDueDate,
-  })
+  const leftCents = active.reduce((sum, k) => {
+    const inst = debt.installments - debt.remaining + k + 1
+    return sum + installmentCents(record, inst)
+  }, 0)
 
   const dateFmt = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' })
 
@@ -71,7 +67,7 @@ export function DebtCard({ debt, todayIso, onOpen }: DebtCardProps) {
               {debt.section ? <SectionBadge name={debt.section.name} color={debt.section.color} /> : null}
             </div>
             <p className="mt-1 text-sm text-[#A1A1AA]">
-              ${formatMoney(summary.totalLeftCents / 100)} · {t(`debt.interval.${debt.interval}`)}
+              ${formatMoney(leftCents / 100)} · {t(`debt.interval.${debt.interval}`)}
             </p>
             {complete ? (
               <p className="mt-1 text-xs text-[#71717A]">{t('debt.completed')}</p>

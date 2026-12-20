@@ -1,8 +1,25 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { usePayData } from '../../src/context/PayDataContext'
+import type { SavedRate } from '../../src/lib/rates'
 import { Button } from '../button/button'
 import { RateForm } from './rate_form'
+
+async function syncPrimary(
+  setPrimary: (id: string) => Promise<void>,
+  active: SavedRate[],
+  before: SavedRate | undefined,
+  after: SavedRate,
+) {
+  if (after.isPrimary && !before?.isPrimary) {
+    await setPrimary(after.id)
+    return
+  }
+  if (!after.isPrimary && before?.isPrimary) {
+    const other = active.find((rate) => rate.id !== after.id)
+    if (other) await setPrimary(other.id)
+  }
+}
 
 export function RatesCard() {
   const { t } = useTranslation()
@@ -23,17 +40,21 @@ export function RatesCard() {
         {active.map((rate) => (
           <li key={rate.id}>
             <div className="flex flex-col gap-2 rounded-lg border border-[#27272A] bg-[#09090B] px-4 py-3 text-sm sm:flex-row sm:items-center sm:justify-between sm:gap-3">
-              <span className="flex flex-wrap items-center gap-2 font-medium">
-                {rate.name}
+              <span className="flex min-w-0 flex-wrap items-center gap-2">
+                {rate.isPrimary ? (
+                  <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-[#C8E664] px-3 py-1 text-sm font-semibold text-[#052E16] shadow-[0_0_0_1px_rgba(200,230,100,0.35)]">
+                    <span className="truncate">{rate.name}</span>
+                    <span className="shrink-0 text-[10px] font-bold uppercase tracking-wide opacity-80">
+                      {t('settings.rates.primaryBadge')}
+                    </span>
+                  </span>
+                ) : (
+                  <span className="font-medium text-[#F4F4F5]">{rate.name}</span>
+                )}
                 <span className="text-xs font-normal text-[#71717A]">
                   {t(rate.payCycle === 'weekly' ? 'settings.tax.weekly' : 'settings.tax.fortnightly')}
                   {rate.payDate ? ` · ${rate.payDate}` : ''}
                 </span>
-                {rate.isPrimary ? (
-                  <span className="rounded-full bg-[#1E3A5F] px-2 py-0.5 text-[10px] font-semibold text-[#93C5FD]">
-                    {t('settings.rates.primaryBadge')}
-                  </span>
-                ) : null}
                 {rate.claimsTaxFreeThreshold ? (
                   <span className="rounded-full bg-[#2A3018] px-2 py-0.5 text-[10px] font-semibold text-[#C8E664]">
                     {t('settings.rates.taxFreeBadge')}
@@ -45,15 +66,6 @@ export function RatesCard() {
                   ${rate.pay.base.toFixed(2)}
                   {t('settings.rates.perHour')}
                 </span>
-                {!rate.isPrimary ? (
-                  <Button
-                    variant="white"
-                    size="sm"
-                    onClick={() => void setPrimary(rate.id)}
-                  >
-                    {t('settings.rates.setPrimary')}
-                  </Button>
-                ) : null}
                 <Button
                   variant="white"
                   size="sm"
@@ -87,6 +99,7 @@ export function RatesCard() {
                 onCancel={() => setEditingId(null)}
                 onConfirm={async (updated) => {
                   await updateRate(updated)
+                  await syncPrimary(setPrimary, active, rate, updated)
                   setEditingId(null)
                 }}
               />
@@ -101,7 +114,8 @@ export function RatesCard() {
           onConfirm={async (rate) => {
             const { id: _id, ...body } = rate
             void _id
-            await addRate(body)
+            const created = await addRate(body)
+            await syncPrimary(setPrimary, active, undefined, { ...created, isPrimary: rate.isPrimary })
             setAdding(false)
           }}
         />

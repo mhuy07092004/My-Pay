@@ -2,13 +2,9 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HTML_LANG, isAppLanguage } from '../../src/i18n/config'
 import type { Debt, DebtInput } from '../../src/lib/api'
-import {
-  debtSummary,
-  installmentNumberFromRemaining,
-  remainingFromInstallmentNumber,
-} from '../../src/lib/debt'
+import { debtSummary, dueDateForInstallment, scheduleFromStart, startDateFromDebt } from '../../src/lib/debt'
 import { toCents } from '../../src/lib/rates'
-import { formatMoney } from '../../src/lib/timesheet'
+import { formatMoney, startOfDay, toIsoDate } from '../../src/lib/timesheet'
 import { Button } from '../button/button'
 import { DatePicker } from '../date_picker/date_picker'
 import { MoneyField } from '../input/money_field'
@@ -26,33 +22,77 @@ type DebtFormProps = {
   onDelete?: () => Promise<void>
 }
 
-function Stepper({
+function IntStepper({
   value,
   min,
   max,
   onChange,
+  ariaLabel,
 }: {
   value: number
   min: number
   max: number
   onChange: (n: number) => void
+  ariaLabel: string
 }) {
+  const [text, setText] = useState(String(value))
+  const [focused, setFocused] = useState(false)
+
+  function commit(raw: string) {
+    const digits = raw.replace(/\D/g, '')
+    if (digits === '') {
+      onChange(min)
+      setText(String(min))
+      return
+    }
+    const n = Math.min(max, Math.max(min, Number.parseInt(digits, 10)))
+    onChange(n)
+    setText(String(n))
+  }
+
+  function step(delta: number) {
+    const next = Math.min(max, Math.max(min, value + delta))
+    onChange(next)
+    setText(String(next))
+  }
+
   return (
     <div className="flex items-center gap-2">
       <button
         type="button"
         disabled={value <= min}
-        onClick={() => onChange(Math.max(min, value - 1))}
+        onClick={() => step(-1)}
         className="flex h-11 w-11 items-center justify-center rounded-lg border border-[#27272A] text-lg text-[#F4F4F5] disabled:opacity-40"
+        aria-label={`${ariaLabel} decrease`}
       >
         −
       </button>
-      <span className="min-w-[2.5rem] text-center text-lg font-semibold text-[#F4F4F5]">{value}</span>
+      <input
+        type="text"
+        inputMode="numeric"
+        autoComplete="off"
+        aria-label={ariaLabel}
+        value={focused ? text : String(value)}
+        onFocus={() => {
+          setFocused(true)
+          setText(String(value))
+        }}
+        onBlur={() => {
+          setFocused(false)
+          commit(text)
+        }}
+        onChange={(e) => {
+          const digits = e.target.value.replace(/\D/g, '')
+          setText(digits)
+        }}
+        className="h-11 w-14 rounded-lg border border-[#27272A] bg-[#09090B] text-center text-lg font-semibold text-[#F4F4F5] tabular-nums focus:border-[#C8E664] focus:outline-none focus:ring-1 focus:ring-[#C8E664]"
+      />
       <button
         type="button"
         disabled={value >= max}
-        onClick={() => onChange(Math.min(max, value + 1))}
+        onClick={() => step(1)}
         className="flex h-11 w-11 items-center justify-center rounded-lg border border-[#27272A] text-lg text-[#F4F4F5] disabled:opacity-40"
+        aria-label={`${ariaLabel} increase`}
       >
         +
       </button>
@@ -69,13 +109,11 @@ export function DebtForm({ open, initial, sectionSuggestions = [], onClose, onSa
   const [section, setSection] = useState<DebtInput['section']>(initial?.section ?? null)
   const [total, setTotal] = useState(initial?.total ?? 0)
   const [installments, setInstallments] = useState(initial?.installments ?? 4)
-  const [currentInstallment, setCurrentInstallment] = useState(() =>
-    initial
-      ? installmentNumberFromRemaining(initial.installments, initial.remaining)
-      : 1,
-  )
   const [interval, setInterval] = useState<Debt['interval']>(initial?.interval ?? 'fortnightly')
-  const [nextDueDate, setNextDueDate] = useState(initial?.nextDueDate ?? '')
+  const [startDate, setStartDate] = useState(() =>
+    initial ? startDateFromDebt(initial) : '',
+  )
+  const todayIso = useMemo(() => toIsoDate(startOfDay(new Date())), [])
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [error, setError] = useState<'validation' | 'saveError' | null>(null)
@@ -90,33 +128,41 @@ export function DebtForm({ open, initial, sectionSuggestions = [], onClose, onSa
 
   const summary = useMemo(() => {
     const totalCents = toCents(total)
-    if (totalCents <= 0 || installments < 1 || !nextDueDate) return null
+    if (totalCents <= 0 || installments < 1 || !startDate) return null
     return debtSummary({
       totalCents,
       installments,
-      currentInstallment,
       interval,
-      nextDueDate,
+      startDate,
+      todayIso,
     })
-  }, [total, installments, currentInstallment, interval, nextDueDate])
+  }, [total, installments, interval, startDate, todayIso])
+
+  const schedulePreview = useMemo(() => {
+    if (!startDate || installments < 1) return []
+    const debt = scheduleFromStart({
+      totalCents: toCents(total) || 1,
+      installments,
+      interval,
+      startDate,
+    })
+    const dates: string[] = []
+    for (let k = 0; k < installments; k++) {
+      dates.push(dueDateForInstallment(debt, k))
+    }
+    return dates
+  }, [startDate, installments, interval, total])
 
   const title = initial ? t('debt.editTitle') : t('debt.addTitle')
 
-  function clampInstallment(n: number, max: number) {
-    return Math.min(Math.max(1, Math.floor(n)), max)
-  }
-
   function onInstallmentsChange(n: number) {
-    const next = Math.max(1, Math.min(240, n))
-    setInstallments(next)
-    setCurrentInstallment((prev) => clampInstallment(prev, next))
+    setInstallments(Math.max(1, Math.min(240, n)))
   }
 
   async function submit() {
     const trimmed = name.trim()
     const inst = Math.max(1, Math.floor(installments))
-    const rem = remainingFromInstallmentNumber(inst, currentInstallment)
-    if (!trimmed || total <= 0 || !nextDueDate) {
+    if (!trimmed || total <= 0 || !startDate) {
       setError('validation')
       return
     }
@@ -127,9 +173,9 @@ export function DebtForm({ open, initial, sectionSuggestions = [], onClose, onSa
         name: trimmed,
         total,
         installments: inst,
-        remaining: rem,
+        remaining: inst,
         interval,
-        nextDueDate,
+        nextDueDate: startDate,
         section,
       })
       onClose()
@@ -196,25 +242,17 @@ export function DebtForm({ open, initial, sectionSuggestions = [], onClose, onSa
 
         <div className="flex items-center justify-between gap-3">
           <span className="text-sm text-[#A1A1AA]">{t('debt.installmentsTotal')}</span>
-          <Stepper value={installments} min={1} max={240} onChange={onInstallmentsChange} />
+          <IntStepper
+            value={installments}
+            min={1}
+            max={240}
+            onChange={onInstallmentsChange}
+            ariaLabel={t('debt.installmentsTotal')}
+          />
         </div>
 
-        <DatePicker label={t('debt.dueDate')} value={nextDueDate} onChange={setNextDueDate} />
-
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-          <span className="text-sm text-[#A1A1AA]">{t('debt.dueInstallment')}</span>
-          <div className="flex items-center gap-2">
-            <Stepper
-              value={currentInstallment}
-              min={1}
-              max={installments}
-              onChange={(n) => setCurrentInstallment(n)}
-            />
-            <span className="text-sm text-[#71717A]">
-              {t('debt.dueInstallmentOf', { total: installments })}
-            </span>
-          </div>
-        </div>
+        <DatePicker label={t('debt.startDate')} value={startDate} onChange={setStartDate} />
+        <p className="-mt-2 text-xs text-[#71717A]">{t('debt.startDateHint')}</p>
 
         <div>
           <span className="mb-2 block text-sm text-[#A1A1AA]">{t('debt.repeatEvery')}</span>
@@ -263,6 +301,16 @@ export function DebtForm({ open, initial, sectionSuggestions = [], onClose, onSa
               <p className="mt-3 text-xs text-[#71717A]">
                 {t('debt.reviewAlreadyPaid', { count: summary.alreadyPaidCount })}
               </p>
+            ) : null}
+            {schedulePreview.length > 0 ? (
+              <ul className="mt-3 max-h-32 space-y-1 overflow-y-auto border-t border-[#27272A] pt-3 text-xs text-[#A1A1AA]">
+                {schedulePreview.map((iso, index) => (
+                  <li key={iso + index} className="flex justify-between gap-2">
+                    <span>{t('debt.scheduleLine', { n: index + 1, total: installments })}</span>
+                    <span className="text-[#E4E4E7]">{dateFmt.format(new Date(iso + 'T12:00:00'))}</span>
+                  </li>
+                ))}
+              </ul>
             ) : null}
           </div>
         ) : null}

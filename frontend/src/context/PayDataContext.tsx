@@ -41,7 +41,7 @@ type PayDataValue = {
   holidays: PublicHoliday[]
   rateOf: RateLookup
   taxContext: TaxContext
-  addRate: (rate: Omit<SavedRate, 'id'>) => Promise<void>
+  addRate: (rate: Omit<SavedRate, 'id'>) => Promise<SavedRate>
   updateRate: (rate: SavedRate) => Promise<void>
   removeRate: (id: string) => Promise<void>
   setPrimary: (id: string) => Promise<void>
@@ -74,6 +74,7 @@ export function PayDataProvider({ children }: { children: ReactNode }) {
     async (rate: Omit<SavedRate, 'id'>) => {
       const job = await createJob(rate)
       patch((prev) => ({ ...prev, jobs: withClaim(prev.jobs, job) }))
+      return job
     },
     [patch],
   )
