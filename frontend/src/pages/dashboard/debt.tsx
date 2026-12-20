@@ -194,10 +194,21 @@ export function Debt() {
     return fmt.format(new Date(table.upcomingPayday + 'T12:00:00'))
   }, [table, locale])
 
+  function openRent() {
+    setEditing(debts.find((d) => d.kind === 'rent') ?? null)
+    setRentEdit(true)
+    setFormOpen(true)
+  }
+
   const headerActions = (
-    <Button type="button" size="sm" onClick={openAdd}>
-      {t('debt.addNew')}
-    </Button>
+    <div className="flex items-center gap-2">
+      <Button type="button" size="sm" variant="ghost" onClick={openRent}>
+        {t('debt.rentLabel')}
+      </Button>
+      <Button type="button" size="sm" onClick={openAdd}>
+        {t('debt.addNew')}
+      </Button>
+    </div>
   )
 
   const missingPrimary = activeJobs.length > 0 && !primaryJob

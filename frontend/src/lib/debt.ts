@@ -413,30 +413,18 @@ export function buildDebtTable(input: {
   const deduct: DebtOccurrence[] = []
   const paidInWindow: DebtOccurrence[] = []
 
-  const rentHits = occurrencesInRange(rent, upcomingPayday, nextPay, todayIso)
-  if (rentHits.length === 0) {
-    const nextActive = activeInstallmentIndices(rent, todayIso)[0]
-    const inst = nextActive !== undefined ? installmentNumber(rent, nextActive) : 1
-    deduct.push({
-      debtId: rent.id,
-      name: rent.name,
-      dueDate:
-        nextActive !== undefined
-          ? dueDateForInstallment(rent, nextActive)
-          : rent.nextDueDate,
-      installment: inst,
-      installments: null,
-      amountCents: 0,
-      kind: 'rent',
-    })
-  } else {
-    deduct.push(...rentHits)
+  // Anything due from today up to the following payday is paid out of this pay.
+  const windowStart = todayIso < upcomingPayday ? todayIso : upcomingPayday
+
+  // A rent of $0 (or no rent set) must not add rows.
+  if (rent.id !== VIRTUAL_RENT_ID && rent.amountCents > 0) {
+    deduct.push(...occurrencesInRange(rent, windowStart, nextPay, todayIso))
+    paidInWindow.push(...paidOccurrencesInRange(rent, windowStart, nextPay))
   }
-  paidInWindow.push(...paidOccurrencesInRange(rent, upcomingPayday, nextPay))
 
   for (const debt of nonRent) {
-    deduct.push(...occurrencesInRange(debt, upcomingPayday, nextPay, todayIso))
-    paidInWindow.push(...paidOccurrencesInRange(debt, upcomingPayday, nextPay))
+    deduct.push(...occurrencesInRange(debt, windowStart, nextPay, todayIso))
+    paidInWindow.push(...paidOccurrencesInRange(debt, windowStart, nextPay))
   }
   deduct.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.name.localeCompare(b.name))
   paidInWindow.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.name.localeCompare(b.name))
