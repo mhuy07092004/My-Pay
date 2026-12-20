@@ -81,6 +81,8 @@ type StoredDebt = {
   remaining: number
   interval: 'weekly' | 'fortnightly' | 'monthly'
   nextDueDate: string
+  sectionName: string | null
+  sectionColor: string | null
   createdAt: string
 }
 
@@ -226,6 +228,7 @@ function seed(identity: { email: string; firstName: string; lastName: string }):
         level: '1',
         age: '21',
         claimsTaxFreeThreshold: true,
+        isPrimary: true,
         archived: false,
         payCycle: 'fortnightly',
         scheduleStart: '2026-10-26',
@@ -552,6 +555,7 @@ function migrateStore(store: Store) {
   const legacyCycle = (store.tax as { payCycle?: string }).payCycle === 'weekly' ? 'weekly' : 'fortnightly'
   delete (store.tax as { payCycle?: string }).payCycle
   for (const job of store.jobs) {
+    job.isPrimary ??= false
     if (job.payCycle && job.scheduleStart && job.payDate) continue
     const owned = store.periods.filter(
       (period) => period.jobId === job.id || period.shifts.some((shift) => shift.jobId === job.id),
@@ -596,6 +600,11 @@ function migrateStore(store: Store) {
   store.periods = next
   if (!Array.isArray(store.savings)) store.savings = []
   if (!Array.isArray(store.debts)) store.debts = []
+  for (const debt of store.debts) {
+    debt.sectionName ??= null
+    debt.sectionColor ??= null
+  }
+  ensureMockPrimary(store)
 }
 
 function readSavingBody(body: unknown): { name: string; priceCents: number; note?: string } {
@@ -621,14 +630,7 @@ function findSaving(store: Store, id: string): StoredSaving {
   return saving
 }
 
-function readDebtBody(body: unknown): {
-  name: string
-  totalCents: number
-  installments: number
-  remaining: number
-  interval: 'weekly' | 'fortnightly' | 'monthly'
-  nextDueDate: string
-} {
+function readDebtBody(body: unknown): Omit<StoredDebt, 'id' | 'createdAt'> {
   if (!isRecord(body) || typeof body.name !== 'string') fail(400, 'invalid')
   const name = body.name.trim()
   if (name.length < 1 || name.length > 80) fail(400, 'invalid')
@@ -654,6 +656,20 @@ function readDebtBody(body: unknown): {
   const interval = body.interval
   if (interval !== 'weekly' && interval !== 'fortnightly' && interval !== 'monthly') fail(400, 'invalid')
   if (typeof body.nextDueDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.nextDueDate)) fail(400, 'invalid')
+  const sectionName =
+    body.sectionName === null || body.sectionName === undefined
+      ? null
+      : typeof body.sectionName === 'string'
+        ? body.sectionName.trim()
+        : fail(400, 'invalid')
+  const sectionColor =
+    body.sectionColor === null || body.sectionColor === undefined
+      ? null
+      : typeof body.sectionColor === 'string' && /^#[0-9A-Fa-f]{6}$/.test(body.sectionColor)
+        ? body.sectionColor
+        : fail(400, 'invalid')
+  if ((sectionName === null) !== (sectionColor === null)) fail(400, 'invalid')
+  if (sectionName !== null && (sectionName.length < 1 || sectionName.length > 40)) fail(400, 'invalid')
   return {
     name,
     totalCents: Math.round(body.totalCents),
@@ -661,7 +677,28 @@ function readDebtBody(body: unknown): {
     remaining: body.remaining,
     interval,
     nextDueDate: body.nextDueDate,
+    sectionName,
+    sectionColor,
   }
+}
+
+function ensureMockPrimary(store: Store) {
+  const active = store.jobs.filter((job) => !job.archived)
+  if (active.length === 0) return
+  if (active.some((job) => job.isPrimary)) return
+  active[0].isPrimary = true
+}
+
+function setMockPrimary(store: Store, jobId: string) {
+  const job = store.jobs.find((item) => item.id === jobId && !item.archived)
+  if (!job) fail(404, 'not_found')
+  for (const item of store.jobs) item.isPrimary = item.id === jobId
+}
+
+function reassignMockPrimary(store: Store, excludeId: string) {
+  const next = store.jobs.find((job) => !job.archived && job.id !== excludeId)
+  for (const item of store.jobs) item.isPrimary = false
+  if (next) next.isPrimary = true
 }
 
 function findDebt(store: Store, id: string): StoredDebt {
@@ -744,6 +781,7 @@ function dispatch(
       level: body.level,
       age: body.age,
       claimsTaxFreeThreshold: false,
+      isPrimary: false,
       archived: false,
       payCycle: body.payCycle ?? 'fortnightly',
       scheduleStart: body.scheduleStart ?? mondayIso(),
@@ -755,6 +793,15 @@ function dispatch(
       applySchedule(store, job, body.payCycle, body.scheduleStart, body.payDate)
     }
     if (body.claimsTaxFreeThreshold) applyClaim(store, job.id, true)
+    ensureMockPrimary(store)
+    return { job }
+  }
+
+  const primaryMatch = /^\/jobs\/([^/]+)\/primary$/.exec(pathname)
+  if (primaryMatch && method === 'PUT') {
+    setMockPrimary(store, primaryMatch[1])
+    const job = store.jobs.find((item) => item.id === primaryMatch[1])
+    if (!job) fail(404, 'not_found')
     return { job }
   }
 
@@ -779,11 +826,15 @@ function dispatch(
     const job = store.jobs.find((item) => item.id === jobMatch[1])
     if (!job) fail(404, 'not_found')
     const used = store.periods.some((period) => period.shifts.some((shift) => shift.jobId === job.id))
+    const wasPrimary = job.isPrimary
     if (used) {
       job.archived = true
       job.claimsTaxFreeThreshold = false
+      job.isPrimary = false
+      if (wasPrimary) reassignMockPrimary(store, job.id)
     } else {
       store.jobs = store.jobs.filter((item) => item.id !== job.id)
+      if (wasPrimary) reassignMockPrimary(store, job.id)
     }
     return {}
   }

@@ -106,6 +106,11 @@ export async function deleteJob(id: string): Promise<void> {
   await api(`/jobs/${id}`, { method: 'DELETE' })
 }
 
+export async function setPrimaryJob(id: string): Promise<SavedRate> {
+  const { job } = await api<{ job: JobDto }>(`/jobs/${id}/primary`, { method: 'PUT' })
+  return savedRateFromJob(job)
+}
+
 export async function getAwardRate(
   status: string,
   level: string,
@@ -232,6 +237,11 @@ export async function deleteSaving(id: string): Promise<void> {
 }
 
 /* --------------------------------------------------------------------- debts */
+export type DebtSection = {
+  name: string
+  color: string
+}
+
 type DebtDto = {
   id: string
   name: string
@@ -240,6 +250,8 @@ type DebtDto = {
   remaining: number
   interval: 'weekly' | 'fortnightly' | 'monthly'
   nextDueDate: string
+  sectionName: string | null
+  sectionColor: string | null
   createdAt: string
 }
 
@@ -251,6 +263,7 @@ export type Debt = {
   remaining: number
   interval: 'weekly' | 'fortnightly' | 'monthly'
   nextDueDate: string
+  section: DebtSection | null
   createdAt: string
 }
 
@@ -263,8 +276,17 @@ function debtFromDto(dto: DebtDto): Debt {
     remaining: dto.remaining,
     interval: dto.interval,
     nextDueDate: dto.nextDueDate,
+    section:
+      dto.sectionName && dto.sectionColor
+        ? { name: dto.sectionName, color: dto.sectionColor }
+        : null,
     createdAt: dto.createdAt,
   }
+}
+
+function sectionToDto(section: DebtSection | null | undefined) {
+  if (!section) return { sectionName: null, sectionColor: null }
+  return { sectionName: section.name, sectionColor: section.color }
 }
 
 export async function listDebts(): Promise<Debt[]> {
@@ -272,14 +294,17 @@ export async function listDebts(): Promise<Debt[]> {
   return debts.map(debtFromDto)
 }
 
-export async function createDebt(body: {
+export type DebtInput = {
   name: string
   total: number
   installments: number
   remaining: number
-  interval: 'weekly' | 'fortnightly' | 'monthly'
+  interval: Debt['interval']
   nextDueDate: string
-}): Promise<Debt> {
+  section: DebtSection | null
+}
+
+export async function createDebt(body: DebtInput): Promise<Debt> {
   const { debt } = await api<{ debt: DebtDto }>('/debts', {
     method: 'POST',
     body: {
@@ -289,22 +314,13 @@ export async function createDebt(body: {
       remaining: body.remaining,
       interval: body.interval,
       nextDueDate: body.nextDueDate,
+      ...sectionToDto(body.section),
     },
   })
   return debtFromDto(debt)
 }
 
-export async function updateDebt(
-  id: string,
-  body: {
-    name: string
-    total: number
-    installments: number
-    remaining: number
-    interval: 'weekly' | 'fortnightly' | 'monthly'
-    nextDueDate: string
-  },
-): Promise<Debt> {
+export async function updateDebt(id: string, body: DebtInput): Promise<Debt> {
   const { debt } = await api<{ debt: DebtDto }>(`/debts/${id}`, {
     method: 'PATCH',
     body: {
@@ -314,6 +330,7 @@ export async function updateDebt(
       remaining: body.remaining,
       interval: body.interval,
       nextDueDate: body.nextDueDate,
+      ...sectionToDto(body.section),
     },
   })
   return debtFromDto(debt)

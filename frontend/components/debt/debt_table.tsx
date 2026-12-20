@@ -40,6 +40,13 @@ export function DebtTable({ table }: DebtTableProps) {
               return (
                 <tr key={`${occurrence.debtId}-${occurrence.installment}-${index}`} className="border-b border-[#27272A]">
                   <td className="px-4 py-2.5 text-[#E4E4E7]">
+                    {occurrence.sectionColor ? (
+                      <span
+                        aria-hidden
+                        className="mr-2 inline-block h-2 w-2 rounded-full align-middle"
+                        style={{ backgroundColor: occurrence.sectionColor }}
+                      />
+                    ) : null}
                     {occurrence.name}
                     <span className="text-[#71717A]">
                       {' '}

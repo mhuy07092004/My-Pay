@@ -14,6 +14,7 @@ import {
   updateSaving,
   type BootstrapResponse,
   type Debt,
+  type DebtInput,
   type PeriodPayload,
   type Profile,
   type Saving,
@@ -141,14 +142,7 @@ export function useDebts() {
   )
 
   const add = useCallback(
-    async (body: {
-      name: string
-      total: number
-      installments: number
-      remaining: number
-      interval: Debt['interval']
-      nextDueDate: string
-    }) => {
+    async (body: DebtInput) => {
       const debt = await createDebt(body)
       patch([debt, ...(queryClient.getQueryData<Debt[]>(debtsKey(email)) ?? [])])
       return debt
@@ -157,17 +151,7 @@ export function useDebts() {
   )
 
   const update = useCallback(
-    async (
-      id: string,
-      body: {
-        name: string
-        total: number
-        installments: number
-        remaining: number
-        interval: Debt['interval']
-        nextDueDate: string
-      },
-    ) => {
+    async (id: string, body: DebtInput) => {
       const debt = await updateDebt(id, body)
       const prev = queryClient.getQueryData<Debt[]>(debtsKey(email)) ?? []
       patch(prev.map((item) => (item.id === id ? debt : item)))

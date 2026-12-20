@@ -11,6 +11,8 @@ export type DebtRecord = {
   remaining: number
   interval: DebtInterval
   nextDueDate: string
+  sectionName?: string | null
+  sectionColor?: string | null
 }
 
 export type JobSchedule = {
@@ -26,6 +28,7 @@ export type DebtOccurrence = {
   installment: number
   installments: number
   amountCents: number
+  sectionColor?: string | null
 }
 
 export type DebtTableRow =
@@ -133,6 +136,7 @@ export function occurrencesInRange(
       installment: inst,
       installments: debt.installments,
       amountCents: installmentCents(debt, inst),
+      sectionColor: debt.sectionColor,
     })
   }
   return list.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.name.localeCompare(b.name))
@@ -158,6 +162,7 @@ export function overdueBeforePayday(
         installment: inst,
         installments: debt.installments,
         amountCents: installmentCents(debt, inst),
+        sectionColor: debt.sectionColor,
       })
     }
   }
@@ -212,23 +217,54 @@ export function buildDebtTable(input: {
   }
 }
 
-const PRIMARY_JOB_KEY = 'mypay-primary-job'
-
-export function readPrimaryJobId(email: string | null): string | null {
-  if (!email || typeof localStorage === 'undefined') return null
-  try {
-    const raw = localStorage.getItem(`${PRIMARY_JOB_KEY}:${email}`)
-    return raw && raw.length > 0 ? raw : null
-  } catch {
-    return null
-  }
+export function remainingFromInstallmentNumber(installments: number, currentInstallment: number): number {
+  const n = Math.min(Math.max(1, Math.floor(currentInstallment)), installments)
+  return installments - n + 1
 }
 
-export function writePrimaryJobId(email: string, jobId: string): void {
-  try {
-    localStorage.setItem(`${PRIMARY_JOB_KEY}:${email}`, jobId)
-  } catch {
-    /* ignore */
+export function installmentNumberFromRemaining(installments: number, remaining: number): number {
+  return installments - remaining + 1
+}
+
+export type DebtSummary = {
+  perInstallmentCents: number
+  totalLeftCents: number
+  installmentsLeft: number
+  alreadyPaidCount: number
+  nextPaymentDate: string
+  lastPaymentDate: string
+}
+
+export function debtSummary(input: {
+  totalCents: number
+  installments: number
+  currentInstallment: number
+  interval: DebtInterval
+  nextDueDate: string
+}): DebtSummary {
+  const installments = Math.max(1, Math.floor(input.installments))
+  const current = Math.min(Math.max(1, Math.floor(input.currentInstallment)), installments)
+  const remaining = remainingFromInstallmentNumber(installments, current)
+  const debt: DebtRecord = {
+    id: '',
+    name: '',
+    totalCents: input.totalCents,
+    installments,
+    remaining,
+    interval: input.interval,
+    nextDueDate: input.nextDueDate,
+  }
+  let totalLeftCents = 0
+  for (let inst = current; inst <= installments; inst++) {
+    totalLeftCents += installmentCents(debt, inst)
+  }
+  return {
+    perInstallmentCents: installmentCents(debt, current),
+    totalLeftCents,
+    installmentsLeft: remaining,
+    alreadyPaidCount: current - 1,
+    nextPaymentDate: input.nextDueDate,
+    lastPaymentDate: dueDateForInstallment(debt, remaining - 1),
   }
 }
 

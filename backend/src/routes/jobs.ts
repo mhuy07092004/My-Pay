@@ -79,6 +79,40 @@ async function setClaim(db: Db, jobId: string, claim: boolean) {
   if (error) check({ data: null, error })
 }
 
+async function setPrimary(db: Db, jobId: string) {
+  const { error } = await db.rpc('set_primary_job', { p_job_id: jobId })
+  if (error) check({ data: null, error })
+}
+
+async function ensurePrimaryJob(db: Db, userId: string) {
+  const rows =
+    check(
+      await db
+        .from('jobs')
+        .select('id,is_primary,archived_at,created_at')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: true }),
+    ) ?? []
+  const active = rows.filter((j) => j.archived_at == null)
+  if (active.length === 0) return
+  if (active.some((j) => j.is_primary)) return
+  await setPrimary(db, active[0].id as string)
+}
+
+/** Call after removing or archiving a job that was primary. */
+async function reassignPrimary(db: Db, userId: string, excludeJobId: string) {
+  const rows =
+    check(
+      await db
+        .from('jobs')
+        .select('id,archived_at,created_at')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: true }),
+    ) ?? []
+  const next = rows.find((j) => j.archived_at == null && j.id !== excludeJobId)
+  if (next) await setPrimary(db, next.id as string)
+}
+
 async function getJob(db: Db, id: string) {
   const row = check(await db.from('jobs').select('*').eq('id', id).maybeSingle())
   if (!row) throw new AppError(404, 'not_found')
@@ -113,6 +147,7 @@ export function jobsRouter(): Router {
     )
     if (body.claimsTaxFreeThreshold) await setClaim(req.db!, row.id, true)
     await setSchedule(req.db!, row.id, body)
+    await ensurePrimaryJob(req.db!, req.user!.id)
     res.status(201).json({ job: await getJob(req.db!, row.id) })
   })
 
@@ -140,24 +175,38 @@ export function jobsRouter(): Router {
     res.json({ job: await getJob(req.db!, id) })
   })
 
+  router.put('/jobs/:id/primary', async (req, res) => {
+    const id = idParam.parse(req.params.id)
+    await setPrimary(req.db!, id)
+    res.json({ job: await getJob(req.db!, id) })
+  })
+
   /** Hard-delete a job that has no shifts. Otherwise hide it and drop its claim. */
   router.delete('/jobs/:id', async (req, res) => {
     const id = idParam.parse(req.params.id)
     const db = req.db!
-    const job = check(await db.from('jobs').select('id').eq('id', id).maybeSingle())
+    const job = check(await db.from('jobs').select('id,is_primary').eq('id', id).maybeSingle())
     if (!job) throw new AppError(404, 'not_found')
     const used = check(await db.from('shifts').select('id').eq('job_id', id).limit(1)) ?? []
+    const userId = req.user!.id
+    const wasPrimary = Boolean(job.is_primary)
     if (used.length > 0) {
       check(
         await db
           .from('jobs')
-          .update({ archived_at: new Date().toISOString(), claims_tax_free_threshold: false })
+          .update({
+            archived_at: new Date().toISOString(),
+            claims_tax_free_threshold: false,
+            is_primary: false,
+          })
           .eq('id', id)
           .select('id')
           .single(),
       )
+      if (wasPrimary) await reassignPrimary(db, userId, id)
     } else {
       check(await db.from('jobs').delete().eq('id', id).select('id').single())
+      if (wasPrimary) await reassignPrimary(db, userId, id)
     }
     res.status(204).end()
   })

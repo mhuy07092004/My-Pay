@@ -43,6 +43,7 @@ export type SavedRate = {
   level: string
   age: string
   claimsTaxFreeThreshold: boolean
+  isPrimary?: boolean
   payCycle: PayCycle
   scheduleStart: string
   payDate: string
@@ -124,6 +125,7 @@ export type JobDto = {
   level: string
   age: string
   claimsTaxFreeThreshold: boolean
+  isPrimary?: boolean
   archived?: boolean
   payCycle: 'weekly' | 'fortnightly'
   scheduleStart: string
@@ -142,6 +144,7 @@ export function savedRateFromJob(job: JobDto): SavedRate {
     level: job.level,
     age: job.age,
     claimsTaxFreeThreshold: job.claimsTaxFreeThreshold,
+    isPrimary: job.isPrimary ?? false,
     payCycle: job.payCycle,
     scheduleStart: job.scheduleStart,
     payDate: job.payDate,

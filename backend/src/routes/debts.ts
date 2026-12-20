@@ -7,6 +7,8 @@ const idParam = z.string().uuid()
 
 const intervalSchema = z.enum(['weekly', 'fortnightly', 'monthly'])
 
+const hexColor = z.string().regex(/^#[0-9A-Fa-f]{6}$/)
+
 const debtInput = z
   .object({
     name: z.string().trim().min(1).max(80),
@@ -15,11 +17,27 @@ const debtInput = z
     remaining: z.number().int().min(1).max(240),
     interval: intervalSchema,
     nextDueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    sectionName: z.string().trim().min(1).max(40).nullable().optional(),
+    sectionColor: hexColor.nullable().optional(),
   })
   .refine((body) => body.remaining <= body.installments, {
     message: 'remaining_lte_installments',
     path: ['remaining'],
   })
+  .refine(
+    (body) => {
+      const name = body.sectionName ?? null
+      const color = body.sectionColor ?? null
+      return (name === null && color === null) || (name !== null && color !== null)
+    },
+    { message: 'section_pair', path: ['sectionName'] },
+  )
+
+function sectionColumns(body: z.infer<typeof debtInput>) {
+  const name = body.sectionName ?? null
+  const color = body.sectionColor ?? null
+  return { section_name: name, section_color: color }
+}
 
 export function debtsRouter(): Router {
   const router = Router()
@@ -48,6 +66,7 @@ export function debtsRouter(): Router {
           remaining: body.remaining,
           due_interval: body.interval,
           next_due_date: body.nextDueDate,
+          ...sectionColumns(body),
         })
         .select('*')
         .single(),
@@ -68,6 +87,7 @@ export function debtsRouter(): Router {
           remaining: body.remaining,
           due_interval: body.interval,
           next_due_date: body.nextDueDate,
+          ...sectionColumns(body),
         })
         .eq('id', id)
         .select('*')

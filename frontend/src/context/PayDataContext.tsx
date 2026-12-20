@@ -12,6 +12,7 @@ import {
   deleteJob,
   getHolidays,
   saveTaxProfile as saveTaxProfileApi,
+  setPrimaryJob,
   updateJob,
   updateProfile,
   type Profile,
@@ -43,6 +44,7 @@ type PayDataValue = {
   addRate: (rate: Omit<SavedRate, 'id'>) => Promise<void>
   updateRate: (rate: SavedRate) => Promise<void>
   removeRate: (id: string) => Promise<void>
+  setPrimary: (id: string) => Promise<void>
   saveTaxProfile: (profile: TaxProfileDto) => Promise<void>
   saveProfile: (body: Pick<Profile, 'firstName' | 'lastName' | 'state' | 'yearStart'>) => Promise<Profile>
   reloadHolidays: () => Promise<void>
@@ -97,6 +99,20 @@ export function PayDataProvider({ children }: { children: ReactNode }) {
       if (email) await queryClient.invalidateQueries({ queryKey: bootstrapKey(email) })
     },
     [email, queryClient],
+  )
+
+  const setPrimary = useCallback(
+    async (id: string) => {
+      await setPrimaryJob(id)
+      patch((prev) => ({
+        ...prev,
+        jobs: prev.jobs.map((job) => ({
+          ...job,
+          isPrimary: job.id === id && !job.archived,
+        })),
+      }))
+    },
+    [patch],
   )
 
   const reloadHolidays = useCallback(async () => {
@@ -160,6 +176,7 @@ export function PayDataProvider({ children }: { children: ReactNode }) {
       addRate,
       updateRate,
       removeRate,
+      setPrimary,
       saveTaxProfile,
       saveProfile,
       reloadHolidays,
@@ -172,6 +189,7 @@ export function PayDataProvider({ children }: { children: ReactNode }) {
     addRate,
     updateRate,
     removeRate,
+    setPrimary,
     saveTaxProfile,
     saveProfile,
     reloadHolidays,

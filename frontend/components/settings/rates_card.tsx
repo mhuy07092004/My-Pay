@@ -6,7 +6,7 @@ import { RateForm } from './rate_form'
 
 export function RatesCard() {
   const { t } = useTranslation()
-  const { rates, addRate, updateRate, removeRate } = usePayData()
+  const { rates, addRate, updateRate, removeRate, setPrimary } = usePayData()
   const [adding, setAdding] = useState(false)
   const [editingId, setEditingId] = useState<string | null>(null)
   const [confirmId, setConfirmId] = useState<string | null>(null)
@@ -17,6 +17,7 @@ export function RatesCard() {
       <h2 className="text-lg font-semibold tracking-tight">
         {t('settings.rates.title')}
       </h2>
+      <p className="mt-1 text-xs text-[#71717A]">{t('settings.rates.primaryHint')}</p>
 
       <ul className="mt-4 space-y-2">
         {active.map((rate) => (
@@ -28,17 +29,31 @@ export function RatesCard() {
                   {t(rate.payCycle === 'weekly' ? 'settings.tax.weekly' : 'settings.tax.fortnightly')}
                   {rate.payDate ? ` · ${rate.payDate}` : ''}
                 </span>
+                {rate.isPrimary ? (
+                  <span className="rounded-full bg-[#1E3A5F] px-2 py-0.5 text-[10px] font-semibold text-[#93C5FD]">
+                    {t('settings.rates.primaryBadge')}
+                  </span>
+                ) : null}
                 {rate.claimsTaxFreeThreshold ? (
                   <span className="rounded-full bg-[#2A3018] px-2 py-0.5 text-[10px] font-semibold text-[#C8E664]">
                     {t('settings.rates.taxFreeBadge')}
                   </span>
                 ) : null}
               </span>
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center justify-between gap-3">
                 <span className="text-[#A1A1AA]">
                   ${rate.pay.base.toFixed(2)}
                   {t('settings.rates.perHour')}
                 </span>
+                {!rate.isPrimary ? (
+                  <Button
+                    variant="white"
+                    size="sm"
+                    onClick={() => void setPrimary(rate.id)}
+                  >
+                    {t('settings.rates.setPrimary')}
+                  </Button>
+                ) : null}
                 <Button
                   variant="white"
                   size="sm"

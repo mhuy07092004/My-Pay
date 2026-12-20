@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildDebtTable,
+  debtSummary,
   dueDateForInstallment,
   installmentCents,
+  installmentNumberFromRemaining,
   occurrencesInRange,
+  remainingFromInstallmentNumber,
   type DebtRecord,
 } from './debt'
 
@@ -12,6 +15,28 @@ const fortnightlySchedule = {
   payDate: '2026-12-14',
   payCycle: 'fortnightly' as const,
 }
+
+describe('installment helpers', () => {
+  it('maps installment number and remaining', () => {
+    expect(remainingFromInstallmentNumber(4, 2)).toBe(3)
+    expect(installmentNumberFromRemaining(4, 3)).toBe(2)
+  })
+
+  it('totals left from selected installment', () => {
+    const summary = debtSummary({
+      totalCents: 400_00,
+      installments: 4,
+      currentInstallment: 2,
+      interval: 'fortnightly',
+      nextDueDate: '2026-12-20',
+    })
+    expect(summary.alreadyPaidCount).toBe(1)
+    expect(summary.installmentsLeft).toBe(3)
+    expect(summary.totalLeftCents).toBe(300_00)
+    expect(summary.nextPaymentDate).toBe('2026-12-20')
+    expect(summary.lastPaymentDate).toBe('2027-01-17')
+  })
+})
 
 describe('installmentCents', () => {
   it('splits evenly and puts remainder on the last installment', () => {

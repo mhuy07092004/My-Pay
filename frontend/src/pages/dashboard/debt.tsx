@@ -6,19 +6,12 @@ import { DebtForm } from '../../../components/debt/debt_form'
 import { DebtTable } from '../../../components/debt/debt_table'
 import { Button } from '../../../components/button/button'
 import { PageHeader } from '../../../components/layout/page_header'
-import { Select } from '../../../components/select/select'
 import { LoadError } from '../../../components/skeleton/load_error'
 import { LoadingRegion, Skeleton } from '../../../components/skeleton/skeleton'
-import { useAuth } from '../../context/AuthContext'
 import { usePayData } from '../../context/PayDataContext'
 import { useTimesheet } from '../../context/TimesheetContext'
 import type { Debt } from '../../lib/api'
-import {
-  buildDebtTable,
-  readPrimaryJobId,
-  writePrimaryJobId,
-  type DebtRecord,
-} from '../../lib/debt'
+import { buildDebtTable, type DebtRecord } from '../../lib/debt'
 import { useDebts } from '../../lib/queries'
 import { toCents } from '../../lib/rates'
 import { startOfDay, toIsoDate } from '../../lib/timesheet'
@@ -32,12 +25,13 @@ function toRecord(debt: Debt): DebtRecord {
     remaining: debt.remaining,
     interval: debt.interval,
     nextDueDate: debt.nextDueDate,
+    sectionName: debt.section?.name ?? null,
+    sectionColor: debt.section?.color ?? null,
   }
 }
 
 export function Debt() {
   const { t } = useTranslation()
-  const { user } = useAuth()
   const { rates } = usePayData()
   const { periods } = useTimesheet()
   const { debts, loading, error, retry, add, update, remove } = useDebts()
@@ -45,29 +39,17 @@ export function Debt() {
 
   const activeJobs = useMemo(() => rates.filter((rate) => !rate.archived), [rates])
 
-  const [primaryJobOverride, setPrimaryJobOverride] = useState<string | null>(null)
-
-  const primaryJobId = useMemo(() => {
-    if (activeJobs.length === 0) return ''
-    if (primaryJobOverride && activeJobs.some((j) => j.id === primaryJobOverride)) {
-      return primaryJobOverride
-    }
-    const stored = readPrimaryJobId(user?.email ?? null)
-    if (stored && activeJobs.some((j) => j.id === stored)) return stored
-    return activeJobs[0].id
-  }, [activeJobs, primaryJobOverride, user?.email])
-
   const primaryJob = useMemo(
-    () => activeJobs.find((j) => j.id === primaryJobId) ?? activeJobs[0] ?? null,
-    [activeJobs, primaryJobId],
+    () => activeJobs.find((job) => job.isPrimary) ?? null,
+    [activeJobs],
   )
 
-  function onPrimaryJobChange(jobId: string) {
-    setPrimaryJobOverride(jobId)
-    if (user?.email) writePrimaryJobId(user.email, jobId)
-  }
-
   const debtRecords = useMemo(() => debts.map(toRecord), [debts])
+
+  const sectionSuggestions = useMemo(
+    () => debts.map((debt) => debt.section).filter(Boolean),
+    [debts],
+  )
 
   const table = useMemo(() => {
     if (!primaryJob) return null
@@ -99,21 +81,12 @@ export function Debt() {
   }
 
   const headerActions = (
-    <div className="flex flex-wrap items-center gap-2">
-      {activeJobs.length > 1 ? (
-        <Select
-          label={t('debt.primaryJob')}
-          value={primaryJob?.id ?? ''}
-          options={activeJobs.map((j) => ({ value: j.id, label: j.name }))}
-          onChange={onPrimaryJobChange}
-          className="min-w-[10rem]"
-        />
-      ) : null}
-      <Button type="button" size="sm" onClick={openAdd}>
-        {t('debt.addNew')}
-      </Button>
-    </div>
+    <Button type="button" size="sm" onClick={openAdd}>
+      {t('debt.addNew')}
+    </Button>
   )
+
+  const missingPrimary = activeJobs.length > 0 && !primaryJob
 
   return (
     <>
@@ -124,6 +97,13 @@ export function Debt() {
           {activeJobs.length === 0 ? (
             <p className="rounded-xl border border-[#27272A] bg-[#18181B] p-4 text-sm text-[#A1A1AA]">
               {t('debt.noJobs')}{' '}
+              <Link to="/dashboard/settings" className="font-medium text-[#C8E664] hover:underline">
+                {t('debt.goSettings')}
+              </Link>
+            </p>
+          ) : missingPrimary ? (
+            <p className="rounded-xl border border-[#27272A] bg-[#18181B] p-4 text-sm text-[#A1A1AA]">
+              {t('debt.noPrimaryJob')}{' '}
               <Link to="/dashboard/settings" className="font-medium text-[#C8E664] hover:underline">
                 {t('debt.goSettings')}
               </Link>
@@ -148,8 +128,7 @@ export function Debt() {
                       key={debt.id}
                       debt={debt}
                       todayIso={todayIso}
-                      onEdit={() => openEdit(debt)}
-                      onDelete={() => remove(debt.id)}
+                      onOpen={() => openEdit(debt)}
                     />
                   ))
                 )}
@@ -163,11 +142,13 @@ export function Debt() {
           key={editing?.id ?? 'new'}
           open
           initial={editing}
+          sectionSuggestions={sectionSuggestions}
           onClose={() => setFormOpen(false)}
           onSave={async (body) => {
             if (editing) await update(editing.id, body)
             else await add(body)
           }}
+          onDelete={editing ? async () => remove(editing.id) : undefined}
         />
       ) : null}
     </>

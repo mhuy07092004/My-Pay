@@ -52,6 +52,7 @@ export type JobDto = {
   age: string
   claimsTaxFreeThreshold: boolean
   archived: boolean
+  isPrimary: boolean
   payCycle: 'weekly' | 'fortnightly'
   scheduleStart: string
   payDate: string
@@ -86,6 +87,8 @@ export type DebtDto = {
   remaining: number
   interval: DebtInterval
   nextDueDate: string
+  sectionName: string | null
+  sectionColor: string | null
   createdAt: string
 }
 
@@ -98,6 +101,8 @@ export function debtFromRow(row: Row): DebtDto {
     remaining: Number(row.remaining ?? 1),
     interval: (row.due_interval ?? row.interval) as DebtInterval,
     nextDueDate: String(row.next_due_date).slice(0, 10),
+    sectionName: row.section_name ?? null,
+    sectionColor: row.section_color ?? null,
     createdAt: row.created_at,
   }
 }
@@ -112,6 +117,7 @@ export function jobFromRow(row: Row): JobDto {
     age: row.age,
     claimsTaxFreeThreshold: Boolean(row.claims_tax_free_threshold),
     archived: row.archived_at != null,
+    isPrimary: Boolean(row.is_primary),
     payCycle: row.pay_cycle === 'weekly' ? 'weekly' : 'fortnightly',
     scheduleStart: row.schedule_start ?? '',
     payDate: row.schedule_pay_date ?? '',

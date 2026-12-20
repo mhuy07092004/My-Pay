@@ -429,6 +429,8 @@ describe('debts', () => {
           remaining: 2,
           due_interval: 'fortnightly',
           next_due_date: '2026-12-20',
+          section_name: 'AfterPay',
+          section_color: '#B2FCE4',
           created_at: '2026-11-01T00:00:00.000Z',
         },
       ],
@@ -443,7 +445,40 @@ describe('debts', () => {
       remaining: 2,
       interval: 'fortnightly',
       nextDueDate: '2026-12-20',
+      sectionName: 'AfterPay',
+      sectionColor: '#B2FCE4',
     })
+  })
+})
+
+describe('primary job', () => {
+  const jobId = '11111111-1111-4111-8111-111111111111'
+
+  it('sets primary via rpc', async () => {
+    const { app, rpcs } = makeApp({
+      jobs: [
+        {
+          id: jobId,
+          name: 'Cafe',
+          kind: 'custom',
+          status: '',
+          level: '',
+          age: '',
+          claims_tax_free_threshold: false,
+          is_primary: false,
+          archived_at: null,
+          pay_cycle: 'fortnightly',
+          schedule_start: '2026-01-01',
+          schedule_pay_date: '2026-01-15',
+          weekday_cents: 2500,
+          created_at: '2026-01-01',
+        },
+      ],
+    })
+    const res = await request(app).put(`/api/jobs/${jobId}/primary`).set(auth)
+    expect(res.status).toBe(200)
+    expect(rpcs).toContainEqual({ fn: 'set_primary_job', args: { p_job_id: jobId } })
+    expect(res.body.job).toMatchObject({ isPrimary: false })
   })
 })
 
