@@ -1,7 +1,8 @@
 import type { ShiftResult } from '@my-pay/engine'
 import { useId } from 'react'
 import { useTranslation } from 'react-i18next'
-import type { SavedRate } from '../../src/lib/rates'
+import { summaryKindLabel } from '../../src/lib/rateLabels'
+import { snapshotFromRate, type SavedRate } from '../../src/lib/rates'
 import { formatMoney, type ShiftPart } from '../../src/lib/timesheet'
 import { Select } from '../select/select'
 import { TimeInput } from '../time_input/time_input'
@@ -68,6 +69,9 @@ export function ShiftFields({ part, rates, result, showRates = true, onChange }:
   const phId = useId()
   const selectable = rates.filter((rate) => !rate.archived || rate.id === part.rateId)
   const rate = selectable.find((item) => item.id === part.rateId) ?? selectable[0]
+  const rateSnapshot = rate ? snapshotFromRate(rate) : null
+  const lineLabel = (kind: string) =>
+    summaryKindLabel(kind, t, rateSnapshot, rate?.pay.bands)
   const showJob = selectable.filter((item) => !item.archived).length > 1 || part.rateId !== selectable[0]?.id
 
   return (
@@ -129,7 +133,7 @@ export function ShiftFields({ part, rates, result, showRates = true, onChange }:
           {result.lines.map((line) => (
             <li key={line.kind} className="flex justify-between gap-3">
               <span>
-                {formatDuration(line.minutes)} · {t(`timesheet.kind.${line.kind}`)}
+                {formatDuration(line.minutes)} · {lineLabel(line.kind)}
               </span>
               <span>${formatMoney(line.rateCents / 100)}/hr</span>
             </li>
@@ -140,7 +144,7 @@ export function ShiftFields({ part, rates, result, showRates = true, onChange }:
         <ul className="mt-4 space-y-1 text-xs text-[#A1A1AA]">
           {result.lines.map((line) => (
             <li key={line.kind}>
-              {formatDuration(line.minutes)} · {t(`timesheet.kind.${line.kind}`)}
+              {formatDuration(line.minutes)} · {lineLabel(line.kind)}
             </li>
           ))}
         </ul>

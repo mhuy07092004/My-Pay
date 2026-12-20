@@ -1,4 +1,4 @@
-import type { HourKind, RateSnapshot } from './pay'
+import type { RateSnapshot } from './pay'
 import type { PeriodInput, PeriodShift } from './period'
 import type { PayCycle } from './tax'
 
@@ -22,8 +22,8 @@ export type PeriodTotalsDto = {
   minutes: number
 }
 
-/** Minutes per hour kind entered from a real payslip. */
-export type ActualMinutesDto = Partial<Record<HourKind, number>> | null
+/** Minutes per line kind (fixed kinds or band ids) from a real payslip. */
+export type ActualMinutesDto = Partial<Record<string, number>> | null
 
 /** A pay period as stored. Totals are not part of this shape. */
 export type RawPeriodDto = {

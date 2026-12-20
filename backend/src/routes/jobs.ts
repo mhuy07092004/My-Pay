@@ -6,6 +6,15 @@ import { jobFromRow, rateFromRow, rateToColumns } from '../mappers'
 
 const cents = z.number().int().min(0).max(1_000_000)
 
+const bandInput = z.object({
+  id: z.string().trim().min(1).max(40),
+  name: z.string().trim().min(1).max(80),
+  days: z.array(z.number().int().min(0).max(6)).min(1).max(7),
+  startMinute: z.number().int().min(0).max(1440),
+  endMinute: z.number().int().min(0).max(1440),
+  rateCents: cents,
+})
+
 export const rateInput = z.object({
   weekday: cents,
   night1: cents,
@@ -17,6 +26,8 @@ export const rateInput = z.object({
   otAfter2: cents,
   otSunday: cents,
   otPublicHoliday: cents,
+  baseCents: cents.optional(),
+  bands: z.array(bandInput).max(20).optional(),
 })
 
 const jobInput = z.object({
@@ -43,6 +54,8 @@ function jobColumns(body: z.infer<typeof jobInput>) {
     level: body.level,
     age: body.age,
     overtime_enabled: body.overtimeEnabled,
+    base_cents: body.rate.baseCents ?? body.rate.weekday,
+    rate_bands: body.rate.bands ?? [],
     ...rateToColumns(body.rate),
   }
 }

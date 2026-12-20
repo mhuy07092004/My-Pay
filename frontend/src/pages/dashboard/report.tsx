@@ -1,7 +1,6 @@
 import { useCallback, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useSearchParams } from 'react-router-dom'
-import type { HourKind } from '@my-pay/engine'
 import { Card } from '../../../components/card/card'
 import { DateRangePicker } from '../../../components/date_range_picker/date_range_picker'
 import { PageHeader } from '../../../components/layout/page_header'
@@ -11,7 +10,8 @@ import { usePayData } from '../../context/PayDataContext'
 import { useTimesheet } from '../../context/TimesheetContext'
 import { jobColorMap, startOfMonth } from '../../lib/calendar'
 import { toReportContext } from '../../lib/pay'
-import { SUMMARY_KINDS } from '../../lib/pay'
+import { sortedKindKeys, summaryKindLabel } from '../../lib/rateLabels'
+import { snapshotFromRate } from '../../lib/rates'
 import { summarizeRangeFromPeriods } from '../../lib/report'
 import {
   formatMoney,
@@ -143,14 +143,17 @@ export function Report() {
                   {job.name}
                 </h2>
                 <ul className="mt-3 space-y-1.5 text-sm">
-                  {SUMMARY_KINDS.filter((kind) => (job.byKind[kind] ?? 0) > 0).map((kind) => (
+                  {sortedKindKeys(job.byKind).map((kind) => {
+                    const saved = rates.find((rate) => rate.id === job.jobId)
+                    const snap = saved ? snapshotFromRate(saved) : null
+                    return (
                     <li key={kind} className="flex justify-between gap-3 text-[#A1A1AA]">
-                      <span>{t(`timesheet.summaryKind.${kind}`)}</span>
+                      <span>{summaryKindLabel(kind, t, snap, saved?.pay.bands)}</span>
                       <span className="tabular-nums text-[#F4F4F5]">
-                        {formatWorkedHours(job.byKind[kind as HourKind] ?? 0)}
+                        {formatWorkedHours(job.byKind[kind] ?? 0)}
                       </span>
                     </li>
-                  ))}
+                  )})}
                 </ul>
                 <p className="mt-4 flex justify-between border-t border-[#27272A] pt-3 text-sm">
                   <span className="text-[#A1A1AA]">{t('report.jobTotal')}</span>

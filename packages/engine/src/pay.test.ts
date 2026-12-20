@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { defaultBandsFromColumns } from './bands'
 import { calcShift, EMPTY_RATE, type RateSnapshot } from './pay'
 import { computePeriod, DEFAULT_TAX_PROFILE, type PeriodShift } from './period'
 import { PAYG_2026_27 } from './index'
@@ -204,5 +205,124 @@ describe('computePeriod: shared first-2h overtime counter', () => {
     // shift 1: 3h x 41.72 + 1h x 48.67; shift 2: 2h x 41.72 + 1h x 48.67 + 1h x 62.57
     expect(res.byShift[`${SAT}:1`].cents).toBe(3 * 4172 + 4867)
     expect(res.byShift[`${SAT}:2`].cents).toBe(2 * 4172 + 4867 + 6257)
+  })
+})
+
+describe('payEngine: custom rate bands', () => {
+  it('evening band from 18:00 on weekdays', () => {
+    const { baseCents, bands } = defaultBandsFromColumns(RATE_B)
+    const rate: RateSnapshot = {
+      ...RATE_B,
+      baseCents,
+      bands: [
+        ...bands.filter((b) => b.id !== 'night1'),
+        {
+          id: 'evening',
+          name: 'Evening',
+          days: [1, 2, 3, 4, 5],
+          startMinute: 18 * 60,
+          endMinute: 24 * 60,
+          rateCents: 2800,
+        },
+      ],
+    }
+    const r = calcShift({
+      date: '2026-11-04',
+      checkIn: '17:00',
+      checkOut: '20:00',
+      breakMinutes: 0,
+      publicHoliday: false,
+      overtimeMinutes: 0,
+      rate,
+    })
+    expect(r.cents).toBe(2000 + 2 * 2800)
+    expect(r.lines.find((l) => l.kind === 'evening')?.minutes).toBe(120)
+  })
+
+  it('default bands match legacy Friday overnight totals', () => {
+    const extra = defaultBandsFromColumns(RATE_B)
+    const withBands: RateSnapshot = { ...RATE_B, ...extra }
+    const legacy = calcShift({
+      date: FRI,
+      checkIn: '20:00',
+      checkOut: '02:00',
+      breakMinutes: 0,
+      publicHoliday: false,
+      overtimeMinutes: 0,
+      rate: RATE_B,
+    })
+    const banded = calcShift({
+      date: FRI,
+      checkIn: '20:00',
+      checkOut: '02:00',
+      breakMinutes: 0,
+      publicHoliday: false,
+      overtimeMinutes: 0,
+      rate: withBands,
+    })
+    expect(banded.cents).toBe(legacy.cents)
+  })
+
+  it('picks the highest rate when bands overlap', () => {
+    const rate: RateSnapshot = {
+      ...RATE_B,
+      baseCents: 2000,
+      bands: [
+        {
+          id: 'low',
+          name: 'Low',
+          days: [3],
+          startMinute: 18 * 60,
+          endMinute: 22 * 60,
+          rateCents: 2100,
+        },
+        {
+          id: 'high',
+          name: 'High',
+          days: [3],
+          startMinute: 19 * 60,
+          endMinute: 21 * 60,
+          rateCents: 3000,
+        },
+      ],
+    }
+    const r = calcShift({
+      date: '2026-11-11',
+      checkIn: '19:00',
+      checkOut: '20:00',
+      breakMinutes: 0,
+      publicHoliday: false,
+      overtimeMinutes: 0,
+      rate,
+    })
+    expect(r.cents).toBe(3000)
+    expect(r.lines[0]?.kind).toBe('high')
+  })
+
+  it('overnight band wraps past midnight', () => {
+    const rate: RateSnapshot = {
+      ...RATE_B,
+      baseCents: 2000,
+      bands: [
+        {
+          id: 'late',
+          name: 'Late',
+          days: [1, 2, 3, 4, 5],
+          startMinute: 22 * 60,
+          endMinute: 6 * 60,
+          rateCents: 2700,
+        },
+      ],
+    }
+    const r = calcShift({
+      date: '2026-11-09',
+      checkIn: '23:00',
+      checkOut: '03:00',
+      breakMinutes: 0,
+      publicHoliday: false,
+      overtimeMinutes: 0,
+      rate,
+    })
+    expect(r.cents).toBe(4 * 2700)
   })
 })

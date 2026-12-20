@@ -1,4 +1,4 @@
-import type { CoeffSet, CoeffRow, PublicHoliday, RateSnapshot, TaxProfile } from '@my-pay/engine'
+import type { CoeffSet, CoeffRow, PublicHoliday, RateBand, RateSnapshot, TaxProfile } from '@my-pay/engine'
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 type Row = Record<string, any>
@@ -18,11 +18,20 @@ export const RATE_COLUMNS = {
 
 export type RateCents = Omit<RateSnapshot, 'overtimeEnabled'>
 
+function bandsFromRow(row: Row): RateBand[] | undefined {
+  const raw = row.rate_bands
+  if (!Array.isArray(raw) || raw.length === 0) return undefined
+  return raw as RateBand[]
+}
+
 export function rateFromRow(row: Row): RateSnapshot {
   const rate = { overtimeEnabled: Boolean(row.overtime_enabled) } as RateSnapshot
   for (const [key, col] of Object.entries(RATE_COLUMNS)) {
     ;(rate as Record<string, unknown>)[key] = Number(row[col] ?? 0)
   }
+  if (row.base_cents != null) rate.baseCents = Number(row.base_cents)
+  const bands = bandsFromRow(row)
+  if (bands) rate.bands = bands
   return rate
 }
 

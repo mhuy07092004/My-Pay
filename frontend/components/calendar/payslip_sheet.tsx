@@ -5,7 +5,8 @@ import { HTML_LANG, isAppLanguage } from '../../src/i18n/config'
 import type { PayslipInput } from '../../src/lib/api'
 import { estimateShifts, type RateLookup, type TaxContext } from '../../src/lib/pay'
 import { estimatedMinutes, initialPayslipInputs, reconcileHours, reconcileMoney } from '../../src/lib/payslip'
-import type { SavedRate } from '../../src/lib/rates'
+import { summaryKindLabel } from '../../src/lib/rateLabels'
+import { snapshotFromRate, type SavedRate } from '../../src/lib/rates'
 import { parseIsoDate, type Period } from '../../src/lib/timesheet'
 
 type PayslipSheetProps = {
@@ -97,6 +98,7 @@ function PayslipSheetForm({
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState(false)
   const job = rates.find((rate) => rate.id === period.jobId)
+  const jobSnapshot = job ? snapshotFromRate(job) : null
   const hours = reconcileHours(estimated, { ...saved.hours, ...hourEdits })
   const { rows: amounts, actuals } = reconcileMoney(period, estimate, money)
   const invalidHours = hours.rows.some(row => row.invalid)
@@ -161,8 +163,13 @@ function PayslipSheetForm({
             <ComparisonHeader label={t('payslip.sheet.colKind')} />
             <tbody>
               {hours.rows.map(({ kind, ...row }) => (
-                <ComparisonRow key={kind} {...row} label={t(`timesheet.summaryKind.${kind}`)} format={formatHours}
-                  onChange={value => setHourEdits(prev => ({ ...prev, [kind]: value }))} />
+                <ComparisonRow
+                  key={kind}
+                  {...row}
+                  label={summaryKindLabel(kind, t, jobSnapshot, job?.pay.bands)}
+                  format={formatHours}
+                  onChange={(value) => setHourEdits((prev) => ({ ...prev, [kind]: value }))}
+                />
               ))}
             </tbody>
             <tfoot>
@@ -188,7 +195,7 @@ function PayslipSheetForm({
                 onClick={() => setHourEdits(prev => ({ ...prev, [kind]: '' }))}
                 className="rounded-full border border-[#27272A] px-2.5 py-1 text-xs text-[#A1A1AA] hover:border-[#C8E664] hover:text-[#C8E664]"
               >
-                + {t(`timesheet.summaryKind.${kind}`)}
+                + {summaryKindLabel(kind, t, jobSnapshot, job?.pay.bands)}
               </button>
             ))}
           </div>

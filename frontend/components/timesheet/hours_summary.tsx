@@ -1,13 +1,18 @@
 import { useTranslation } from 'react-i18next'
-import { SUMMARY_KINDS, type RateHours } from '../../src/lib/pay'
+import { sortedKindKeys } from '../../src/lib/rateLabels'
+import type { RateHours } from '../../src/lib/pay'
+import { snapshotFromRate } from '../../src/lib/rates'
+import type { SavedRate } from '../../src/lib/rates'
+import { summaryKindLabel } from '../../src/lib/rateLabels'
 import { formatHours } from '../../src/lib/timesheet'
 
 type HoursSummaryProps = {
   rows: RateHours[]
   nameOf: (rateId: string) => string
+  rateOf?: (rateId: string) => SavedRate | undefined
 }
 
-export function HoursSummary({ rows, nameOf }: HoursSummaryProps) {
+export function HoursSummary({ rows, nameOf, rateOf }: HoursSummaryProps) {
   const { t } = useTranslation()
   const visible = rows.filter((row) => row.minutes > 0)
   if (visible.length === 0) return null
@@ -25,14 +30,19 @@ export function HoursSummary({ rows, nameOf }: HoursSummaryProps) {
               </p>
             </div>
             <ul className="mt-3 space-y-1.5 text-sm">
-              {SUMMARY_KINDS.filter((kind) => (row.byKind[kind] ?? 0) > 0).map((kind) => (
+              {sortedKindKeys(row.byKind).map((kind) => {
+                const saved = rateOf?.(row.rateId)
+                const snap = saved ? snapshotFromRate(saved) : null
+                return (
                 <li key={kind} className="flex items-baseline justify-between gap-3">
-                  <span className="text-[#A1A1AA]">{t(`timesheet.summaryKind.${kind}`)}</span>
+                  <span className="text-[#A1A1AA]">
+                    {summaryKindLabel(kind, t, snap, saved?.pay.bands)}
+                  </span>
                   <span className="tabular-nums text-[#F4F4F5]">
                     {formatHours(row.byKind[kind] ?? 0)}
                   </span>
                 </li>
-              ))}
+              )})}
             </ul>
           </div>
         ))}

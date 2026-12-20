@@ -1,18 +1,22 @@
-import type { RateSnapshot } from '@my-pay/engine'
+import {
+  bandTimeLabel,
+  defaultBandsFromColumns,
+  type RateBand,
+  type RateSnapshot,
+} from '@my-pay/engine'
 
 export type Status = 'fullTime' | 'partTime' | 'casual'
 
 export const STATUS_OPTIONS: Status[] = ['fullTime', 'partTime', 'casual']
 export const LEVEL_OPTIONS = ['1', '2', '3'] as const
 
-/** Pay rates in dollars per hour, as shown in the rate form. */
-export type OrdinaryPay = {
-  weekday: number
-  night1: number
-  night2: number
-  saturday: number
-  sunday: number
-  publicHoliday: number
+export type RateBandForm = {
+  id: string
+  name: string
+  days: number[]
+  startMinute: number
+  endMinute: number
+  rate: number
 }
 
 export type OvertimePay = {
@@ -22,10 +26,14 @@ export type OvertimePay = {
   publicHoliday: number
 }
 
-export type PayRates = { ordinary: OrdinaryPay; overtime: OvertimePay }
+export type PayRates = {
+  base: number
+  bands: RateBandForm[]
+  publicHoliday: number
+  overtime: OvertimePay
+}
 
 export type SavedRate = {
-  /** Job id from the database. */
   id: string
   name: string
   pay: PayRates
@@ -36,11 +44,8 @@ export type SavedRate = {
   age: string
   claimsTaxFreeThreshold: boolean
   payCycle: PayCycle
-  /** First day of one pay period. Later periods repeat from here. */
   scheduleStart: string
-  /** Payday of the period that starts on scheduleStart. */
   payDate: string
-  /** Set when the job was hidden because shifts still use it. */
   archived?: boolean
 }
 
@@ -50,12 +55,65 @@ export const PRESET_ID = 'fast-food'
 export const CUSTOM_ID = 'custom'
 
 export const EMPTY_PAY: PayRates = {
-  ordinary: { weekday: 0, night1: 0, night2: 0, saturday: 0, sunday: 0, publicHoliday: 0 },
+  base: 0,
+  bands: [],
+  publicHoliday: 0,
   overtime: { first2: 0, after2: 0, sunday: 0, publicHoliday: 0 },
 }
 
 export const toCents = (dollars: number) => Math.round(dollars * 100)
 export const toDollars = (cents: number) => cents / 100
+
+export function newBandId(): string {
+  return `band-${crypto.randomUUID().slice(0, 8)}`
+}
+
+export function bandsFromAward(snapshot: RateSnapshot): RateBandForm[] {
+  const { bands } = defaultBandsFromColumns(snapshot)
+  return bands.map((band) => ({ ...band, rate: toDollars(band.rateCents) }))
+}
+
+export function payFromAward(snapshot: RateSnapshot): PayRates {
+  return {
+    base: toDollars(snapshot.weekday),
+    bands: bandsFromAward(snapshot),
+    publicHoliday: toDollars(snapshot.publicHoliday),
+    overtime: {
+      first2: toDollars(snapshot.otFirst2),
+      after2: toDollars(snapshot.otAfter2),
+      sunday: toDollars(snapshot.otSunday),
+      publicHoliday: toDollars(snapshot.otPublicHoliday),
+    },
+  }
+}
+
+function bandFormFromEngine(band: RateBand): RateBandForm {
+  return {
+    id: band.id,
+    name: band.name,
+    days: [...band.days],
+    startMinute: band.startMinute,
+    endMinute: band.endMinute,
+    rate: toDollars(band.rateCents),
+  }
+}
+
+export function payFromSnapshot(r: RateSnapshot): PayRates {
+  const bands = r.bands?.length
+    ? r.bands.map(bandFormFromEngine)
+    : bandsFromAward(r)
+  return {
+    base: toDollars(r.baseCents ?? r.weekday),
+    bands,
+    publicHoliday: toDollars(r.publicHoliday),
+    overtime: {
+      first2: toDollars(r.otFirst2),
+      after2: toDollars(r.otAfter2),
+      sunday: toDollars(r.otSunday),
+      publicHoliday: toDollars(r.otPublicHoliday),
+    },
+  }
+}
 
 /** API job (cents) -> UI rate (dollars). */
 export type JobDto = {
@@ -71,25 +129,6 @@ export type JobDto = {
   scheduleStart: string
   payDate: string
   rate: RateSnapshot
-}
-
-export function payFromSnapshot(r: RateSnapshot): PayRates {
-  return {
-    ordinary: {
-      weekday: toDollars(r.weekday),
-      night1: toDollars(r.night1),
-      night2: toDollars(r.night2),
-      saturday: toDollars(r.saturday),
-      sunday: toDollars(r.sunday),
-      publicHoliday: toDollars(r.publicHoliday),
-    },
-    overtime: {
-      first2: toDollars(r.otFirst2),
-      after2: toDollars(r.otAfter2),
-      sunday: toDollars(r.otSunday),
-      publicHoliday: toDollars(r.otPublicHoliday),
-    },
-  }
 }
 
 export function savedRateFromJob(job: JobDto): SavedRate {
@@ -110,28 +149,51 @@ export function savedRateFromJob(job: JobDto): SavedRate {
   }
 }
 
+function legacyCentsFromBands(baseCents: number, bands: RateBand[]): Pick<
+  RateSnapshot,
+  'weekday' | 'night1' | 'night2' | 'saturday' | 'sunday'
+> {
+  const find = (id: string) => bands.find((band) => band.id === id)?.rateCents ?? baseCents
+  return {
+    weekday: baseCents,
+    night1: find('night1'),
+    night2: find('night2'),
+    saturday: find('saturday'),
+    sunday: find('sunday'),
+  }
+}
+
 /** UI rate -> engine snapshot (cents). */
 export function snapshotFromRate(rate: Pick<SavedRate, 'pay' | 'overtimeEnabled'>): RateSnapshot {
-  const { ordinary: o, overtime: ot } = rate.pay
+  const baseCents = toCents(rate.pay.base)
+  const bands: RateBand[] = rate.pay.bands.map((band) => ({
+    id: band.id,
+    name: band.name,
+    days: band.days,
+    startMinute: band.startMinute,
+    endMinute: band.endMinute,
+    rateCents: toCents(band.rate),
+  }))
+  const legacy = legacyCentsFromBands(baseCents, bands)
+  const { overtime } = rate.pay
   return {
-    weekday: toCents(o.weekday),
-    night1: toCents(o.night1),
-    night2: toCents(o.night2),
-    saturday: toCents(o.saturday),
-    sunday: toCents(o.sunday),
-    publicHoliday: toCents(o.publicHoliday),
-    otFirst2: toCents(ot.first2),
-    otAfter2: toCents(ot.after2),
-    otSunday: toCents(ot.sunday),
-    otPublicHoliday: toCents(ot.publicHoliday),
+    ...legacy,
+    baseCents,
+    bands,
+    publicHoliday: toCents(rate.pay.publicHoliday),
+    otFirst2: toCents(overtime.first2),
+    otAfter2: toCents(overtime.after2),
+    otSunday: toCents(overtime.sunday),
+    otPublicHoliday: toCents(overtime.publicHoliday),
     overtimeEnabled: rate.overtimeEnabled,
   }
 }
 
 /** Request body for POST/PATCH /api/jobs. */
 export function jobBodyFromRate(rate: Omit<SavedRate, 'id'>) {
-  const { overtimeEnabled: _enabled, ...cents } = snapshotFromRate(rate)
-  void _enabled
+  const snapshot = snapshotFromRate(rate)
+  const { overtimeEnabled, bands, baseCents, ...cents } = snapshot
+  void overtimeEnabled
   return {
     name: rate.name,
     kind: rate.kind,
@@ -143,6 +205,11 @@ export function jobBodyFromRate(rate: Omit<SavedRate, 'id'>) {
     payCycle: rate.payCycle,
     scheduleStart: rate.scheduleStart,
     payDate: rate.payDate,
-    rate: cents,
+    rate: { ...cents, baseCents, bands },
   }
+}
+
+export function bandLabel(band: Pick<RateBandForm, 'name' | 'startMinute' | 'endMinute'>): string {
+  const window = bandTimeLabel(band as RateBand)
+  return window ? `${band.name} (${window})` : band.name
 }

@@ -1,5 +1,5 @@
 import {
-  HOUR_KINDS,
+  defaultBandsFromColumns,
   PAYG_2026_27,
   REPORT_RANGES,
   buildIncomeSeries,
@@ -95,6 +95,64 @@ type JobBody = {
   rate: Omit<RateSnapshot, 'overtimeEnabled'>
 }
 
+const RATE_CENT_KEYS = [
+  'weekday',
+  'night1',
+  'night2',
+  'saturday',
+  'sunday',
+  'publicHoliday',
+  'otFirst2',
+  'otAfter2',
+  'otSunday',
+  'otPublicHoliday',
+] as const
+
+function readBands(value: unknown): RateSnapshot['bands'] {
+  if (value === undefined) return []
+  if (!Array.isArray(value) || value.length > 20) fail(400, 'invalid')
+  return value.map((item) => {
+    if (!isRecord(item)) fail(400, 'invalid')
+    const days = item.days
+    if (!Array.isArray(days) || days.length === 0 || days.length > 7) fail(400, 'invalid')
+    for (const d of days) {
+      if (typeof d !== 'number' || !Number.isInteger(d) || d < 0 || d > 6) fail(400, 'invalid')
+    }
+    const startMinute = item.startMinute
+    const endMinute = item.endMinute
+    const rateCents = item.rateCents
+    if (
+      typeof item.id !== 'string' ||
+      item.id.trim() === '' ||
+      item.id.length > 40 ||
+      typeof item.name !== 'string' ||
+      item.name.trim() === '' ||
+      item.name.length > 80 ||
+      typeof startMinute !== 'number' ||
+      !Number.isInteger(startMinute) ||
+      startMinute < 0 ||
+      startMinute > 1440 ||
+      typeof endMinute !== 'number' ||
+      !Number.isInteger(endMinute) ||
+      endMinute < 0 ||
+      endMinute > 1440 ||
+      typeof rateCents !== 'number' ||
+      !Number.isInteger(rateCents) ||
+      rateCents < 0
+    ) {
+      fail(400, 'invalid')
+    }
+    return {
+      id: item.id.trim(),
+      name: item.name.trim(),
+      days: days as number[],
+      startMinute,
+      endMinute,
+      rateCents,
+    }
+  })
+}
+
 function fail(status: number, code: string): never {
   throw new ApiError(status, code)
 }
@@ -107,8 +165,14 @@ function isState(value: unknown): value is AuState {
   return typeof value === 'string' && (STATES as readonly string[]).includes(value)
 }
 
+function awardWithBands(status: 'fullTime' | 'partTime' | 'casual', level: number, age: number) {
+  const rate = lookupAward(status, level, age)
+  if (!rate) return null
+  return { ...rate, ...defaultBandsFromColumns(rate) }
+}
+
 function seed(identity: { email: string; firstName: string; lastName: string }): Store {
-  const rate = lookupAward('fullTime', 1, 21)
+  const rate = awardWithBands('fullTime', 1, 21)
   if (!rate) fail(500, 'internal')
   const jobId = '00000000-0000-4000-8000-000000000001'
   const shift = (
@@ -355,11 +419,17 @@ function readDayShifts(store: Store, date: string, value: unknown): StoredShift[
 function readJobBody(body: unknown): JobBody {
   if (!isRecord(body) || !isRecord(body.rate)) fail(400, 'invalid')
   const rate = {} as JobBody['rate']
-  for (const key of HOUR_KINDS) {
+  for (const key of RATE_CENT_KEYS) {
     const cents = body.rate[key]
     if (typeof cents !== 'number' || !Number.isInteger(cents) || cents < 0) fail(400, 'invalid')
     rate[key] = cents
   }
+  const baseCents = body.rate.baseCents
+  if (baseCents !== undefined) {
+    if (typeof baseCents !== 'number' || !Number.isInteger(baseCents) || baseCents < 0) fail(400, 'invalid')
+    rate.baseCents = baseCents
+  }
+  rate.bands = readBands(body.rate.bands)
   if (typeof body.name !== 'string' || body.name.trim() === '') fail(400, 'invalid')
   if (body.kind !== 'preset' && body.kind !== 'custom') fail(400, 'invalid')
   if (typeof body.overtimeEnabled !== 'boolean') fail(400, 'invalid')
@@ -660,7 +730,7 @@ function dispatch(
     const age = Math.min(Math.max(Number(query.get('age')), 15), 21)
     if (status !== 'fullTime' && status !== 'partTime' && status !== 'casual') fail(400, 'invalid')
     if (!Number.isInteger(level) || level < 1 || level > 3) fail(400, 'invalid')
-    const rate = lookupAward(status, level, age)
+    const rate = awardWithBands(status, level, age)
     if (!rate) fail(404, 'not_found')
     return { rate }
   }
@@ -736,12 +806,13 @@ function dispatch(
       if (!isRecord(body.actualMinutes)) fail(400, 'invalid')
       const next: Record<string, number> = {}
       for (const [key, value] of Object.entries(body.actualMinutes)) {
-        if (!(HOUR_KINDS as readonly string[]).includes(key)) fail(400, 'invalid')
+        if (key.length < 1 || key.length > 40) fail(400, 'invalid')
         if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
           fail(400, 'invalid')
         }
         next[key] = value
       }
+      if (Object.keys(next).length > 30) fail(400, 'invalid')
       period.actualMinutes = Object.keys(next).length > 0 ? next : null
     }
     return { period: toPeriodDto(period, store) }

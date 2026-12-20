@@ -1,4 +1,3 @@
-import { HOUR_KINDS } from '@my-pay/engine'
 import { Router } from 'express'
 import { z } from 'zod'
 import { AppError, check } from '../errors'
@@ -73,7 +72,10 @@ export function periodsRouter(): Router {
     actualCents: cents,
     actualGrossCents: cents,
     actualPaygCents: cents,
-    actualMinutes: z.record(z.enum(HOUR_KINDS), z.number().int().nonnegative().safe()).nullable(),
+    actualMinutes: z
+      .record(z.string().min(1).max(40), z.number().int().nonnegative().safe())
+      .refine((o) => Object.keys(o).length <= 30)
+      .nullable(),
   }).partial()
 
   router.patch('/periods/:id', async (req, res) => {

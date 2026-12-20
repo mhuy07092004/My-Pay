@@ -30,8 +30,14 @@ export function jobHoursForPrice(price: number, rates: SavedRate[]): JobHoursBre
     .filter((rate) => !rate.archived)
     .map((job) => ({
       jobId: job.id,
-      weekday: hoursFor(price, job.pay.ordinary.weekday),
-      saturday: hoursFor(price, job.pay.ordinary.saturday),
-      sunday: hoursFor(price, job.pay.ordinary.sunday),
+      weekday: hoursFor(price, job.pay.base),
+      saturday: hoursFor(
+        price,
+        job.pay.bands.find((band) => band.id === 'saturday')?.rate ?? job.pay.base,
+      ),
+      sunday: hoursFor(
+        price,
+        job.pay.bands.find((band) => band.id === 'sunday')?.rate ?? job.pay.base,
+      ),
     }))
 }

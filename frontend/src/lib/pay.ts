@@ -5,7 +5,6 @@ import {
   periodInputFromDto,
   shiftKey,
   type CoeffSet,
-  type HourKind,
   type JobTaxInfo,
   type PeriodResult,
   type PeriodShift,
@@ -115,24 +114,10 @@ export function estimateShifts(
   )
 }
 
-/** Payslip row order. Zero-minute kinds are omitted by the summary. */
-export const SUMMARY_KINDS: HourKind[] = [
-  'weekday',
-  'night1',
-  'night2',
-  'saturday',
-  'sunday',
-  'publicHoliday',
-  'otFirst2',
-  'otAfter2',
-  'otSunday',
-  'otPublicHoliday',
-]
-
 export type RateHours = {
   rateId: string
   minutes: number
-  byKind: Partial<Record<HourKind, number>>
+  byKind: Partial<Record<string, number>>
 }
 
 /** Worked minutes per rate, split by hour kind, for the payslip check. */

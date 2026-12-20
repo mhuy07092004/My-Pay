@@ -1,4 +1,15 @@
 import { addDaysIso } from './dates'
+import { baseCentsFor, pickBand, usesCustomBands, type RateBand } from './bands'
+
+export type { RateBand } from './bands'
+export {
+  bandMatches,
+  bandTimeLabel,
+  defaultBandsFromColumns,
+  minuteInBandWindow,
+  pickBand,
+  usesCustomBands,
+} from './bands'
 
 /** A gazetted public holiday. `fromMinute` is null for a full day, or minutes from midnight when a part-day starts. */
 export type PublicHoliday = { date: string; name: string; fromMinute: number | null }
@@ -25,6 +36,9 @@ export type RateSnapshot = {
   otSunday: number
   otPublicHoliday: number
   overtimeEnabled: boolean
+  /** Ordinary rate when no band matches; defaults to `weekday` when omitted. */
+  baseCents?: number
+  bands?: RateBand[]
 }
 
 export const EMPTY_RATE: RateSnapshot = {
@@ -41,19 +55,8 @@ export const EMPTY_RATE: RateSnapshot = {
   overtimeEnabled: false,
 }
 
-export type HourKind =
-  | 'weekday'
-  | 'night1'
-  | 'night2'
-  | 'saturday'
-  | 'sunday'
-  | 'publicHoliday'
-  | 'otFirst2'
-  | 'otAfter2'
-  | 'otSunday'
-  | 'otPublicHoliday'
-
-export const HOUR_KINDS = [
+export const FIXED_HOUR_KINDS = [
+  'base',
   'weekday',
   'night1',
   'night2',
@@ -64,7 +67,15 @@ export const HOUR_KINDS = [
   'otAfter2',
   'otSunday',
   'otPublicHoliday',
-] as const satisfies readonly HourKind[]
+] as const
+
+export type FixedHourKind = (typeof FIXED_HOUR_KINDS)[number]
+
+/** Line bucket id: fixed kinds, legacy column kinds, or a custom band id. */
+export type HourKind = string
+
+/** Keys allowed on payslip actual-minute maps (fixed kinds only; band ids are open strings). */
+export const HOUR_KINDS = FIXED_HOUR_KINDS
 
 export type ShiftInput = {
   /** ISO date YYYY-MM-DD the shift starts on. */
@@ -123,6 +134,46 @@ export function dayOfWeek(iso: string): number {
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay()
 }
 
+function legacyOrdinaryKind(
+  rate: RateSnapshot,
+  dow: number,
+  minuteOfDay: number,
+): { kind: HourKind; rateCents: number } {
+  if (dow === 6) return { kind: 'saturday', rateCents: rate.saturday }
+  if (dow === 0) return { kind: 'sunday', rateCents: rate.sunday }
+  if (minuteOfDay >= 22 * 60) return { kind: 'night1', rateCents: rate.night1 }
+  if (minuteOfDay < 6 * 60) return { kind: 'night2', rateCents: rate.night2 }
+  return { kind: 'weekday', rateCents: rate.weekday }
+}
+
+function bandOrdinaryKind(
+  rate: RateSnapshot,
+  dow: number,
+  minuteOfDay: number,
+): { kind: HourKind; rateCents: number } {
+  const bands = rate.bands ?? []
+  const match = pickBand(bands, dow, minuteOfDay)
+  if (match) return { kind: match.id, rateCents: match.rateCents }
+  const base = baseCentsFor(rate)
+  return { kind: 'base', rateCents: base }
+}
+
+export function rateCentsForKind(rate: RateSnapshot, kind: HourKind): number {
+  if (kind === 'base') return baseCentsFor(rate)
+  if (kind === 'weekday') return rate.weekday
+  if (kind === 'night1') return rate.night1
+  if (kind === 'night2') return rate.night2
+  if (kind === 'saturday') return rate.saturday
+  if (kind === 'sunday') return rate.sunday
+  if (kind === 'publicHoliday') return rate.publicHoliday
+  if (kind === 'otFirst2') return rate.otFirst2
+  if (kind === 'otAfter2') return rate.otAfter2
+  if (kind === 'otSunday') return rate.otSunday
+  if (kind === 'otPublicHoliday') return rate.otPublicHoliday
+  const band = rate.bands?.find((b) => b.id === kind)
+  return band?.rateCents ?? 0
+}
+
 /**
  * Prices one shift.
  * - The unpaid break sits in the middle of the shift.
@@ -150,6 +201,7 @@ export function calcShift(
     ? Math.min(Math.max(Math.round(shift.overtimeMinutes), 0), worked)
     : 0
   const baseDow = dayOfWeek(shift.date)
+  const custom = usesCustomBands(shift.rate)
   const totals = new Map<HourKind, number>()
   const add = (kind: HourKind) => totals.set(kind, (totals.get(kind) ?? 0) + 1)
 
@@ -172,19 +224,16 @@ export function calcShift(
       else if (first2 < FIRST_TIER_MINUTES) {
         first2++
         add('otFirst2')
-      }       else add('otAfter2')
+      } else add('otAfter2')
     } else if (holiday) add('publicHoliday')
-    else if (dow === 6) add('saturday')
-    else if (dow === 0) add('sunday')
-    else if (minuteOfDay >= 22 * 60) add('night1')
-    else if (minuteOfDay < 6 * 60) add('night2')
-    else add('weekday')
+    else if (custom) add(bandOrdinaryKind(shift.rate, dow, minuteOfDay).kind)
+    else add(legacyOrdinaryKind(shift.rate, dow, minuteOfDay).kind)
   }
 
   const lines: ShiftLine[] = []
   let sum = 0
   for (const [kind, minutes] of totals) {
-    const rateCents = shift.rate[kind]
+    const rateCents = rateCentsForKind(shift.rate, kind)
     lines.push({ kind, minutes, rateCents })
     sum += minutes * rateCents
   }

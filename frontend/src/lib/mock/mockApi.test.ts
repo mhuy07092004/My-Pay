@@ -66,7 +66,7 @@ describe('mock payslip storage', () => {
     { actualCents: -1 }, { actualGrossCents: 10.1 }, { actualPaygCents: 1_000_000_001 },
     { actualGrossCents: '0' }, { actualMinutes: { weekday: 0.1 } },
     { actualMinutes: { night2: -1 } }, { actualMinutes: { sunday: Number.MAX_SAFE_INTEGER + 1 } },
-    { actualMinutes: { invalid: 0 } }, { actualMinutes: [] },
+    { actualMinutes: { '': 0 } }, { actualMinutes: [] },
   ])('rejects invalid values atomically: %j', async (invalid) => {
     const { periods: [seed] } = await bootstrap()
     await expect(patch(seed.id, { actualCents: 123, ...invalid })).rejects.toMatchObject({ status: 400 })

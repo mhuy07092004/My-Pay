@@ -36,7 +36,7 @@ export function RatesCard() {
               </span>
               <div className="flex items-center justify-between gap-3">
                 <span className="text-[#A1A1AA]">
-                  ${rate.pay.ordinary.weekday.toFixed(2)}
+                  ${rate.pay.base.toFixed(2)}
                   {t('settings.rates.perHour')}
                 </span>
                 <Button

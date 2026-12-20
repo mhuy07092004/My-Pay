@@ -10,22 +10,26 @@ import {
   CUSTOM_ID,
   EMPTY_PAY,
   LEVEL_OPTIONS,
+  newBandId,
   PRESET_ID,
   STATUS_OPTIONS,
   type PayRates,
+  type RateBandForm,
   type SavedRate,
 } from '../../src/lib/rates'
 import { Button } from '../button/button'
 import { MoneyField } from '../input/money_field'
 import { TextInput } from '../input/text_input'
 import { Select } from '../select/select'
+import { TimeInput } from '../time_input/time_input'
 
 type RateFormProps = {
   initial?: SavedRate
-  /** Called with id '' for a new rate. Throw to keep the form open. */
   onConfirm: (rate: SavedRate) => Promise<void>
   onCancel: () => void
 }
+
+const DAY_LABELS = ['sun', 'mon', 'tue', 'wed', 'thu', 'fri', 'sat'] as const
 
 function defaultSchedule() {
   const today = new Date()
@@ -33,6 +37,17 @@ function defaultSchedule() {
   monday.setDate(today.getDate() - ((today.getDay() + 6) % 7))
   const start = toIsoDate(monday)
   return { start, pay: addDaysIso(start, 13) }
+}
+
+function minutesToTime(minute: number): string {
+  const h = Math.floor(minute / 60) % 24
+  const m = minute % 60
+  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
+}
+
+function timeToMinutesLocal(time: string): number {
+  const [h, m] = time.split(':').map(Number)
+  return h * 60 + m
 }
 
 export function RateForm({ initial, onConfirm, onCancel }: RateFormProps) {
@@ -86,10 +101,36 @@ export function RateForm({ initial, onConfirm, onCancel }: RateFormProps) {
     if (id === PRESET_ID) recompute(status, level, age)
   }
 
-  const setOrd = (key: keyof PayRates['ordinary'], v: number) =>
-    setPay((p) => ({ ...p, ordinary: { ...p.ordinary, [key]: v } }))
   const setOt = (key: keyof PayRates['overtime'], v: number) =>
     setPay((p) => ({ ...p, overtime: { ...p.overtime, [key]: v } }))
+
+  const updateBand = (id: string, patch: Partial<RateBandForm>) => {
+    setPay((p) => ({
+      ...p,
+      bands: p.bands.map((band) => (band.id === id ? { ...band, ...patch } : band)),
+    }))
+  }
+
+  const removeBand = (id: string) => {
+    setPay((p) => ({ ...p, bands: p.bands.filter((band) => band.id !== id) }))
+  }
+
+  const addBand = () => {
+    setPay((p) => ({
+      ...p,
+      bands: [
+        ...p.bands,
+        {
+          id: newBandId(),
+          name: t('settings.rates.bandNew'),
+          days: [1, 2, 3, 4, 5],
+          startMinute: 18 * 60,
+          endMinute: 22 * 60,
+          rate: p.base || 0,
+        },
+      ],
+    }))
+  }
 
   const name = customName.trim() || (isCustom ? '' : t('settings.rates.fastFood'))
   const schedule = { payCycle, startDate: scheduleStart, payDate }
@@ -201,13 +242,85 @@ export function RateForm({ initial, onConfirm, onCancel }: RateFormProps) {
       <h3 className="mt-6 text-sm font-semibold text-[#A1A1AA]">
         {t('settings.rates.ordinary')}
       </h3>
-      <div className="mt-3 grid gap-x-8 gap-y-1 md:grid-cols-2">
-        <MoneyField label={t('settings.rates.weekday')} value={pay.ordinary.weekday} onChange={(v) => setOrd('weekday', v)} />
-        <MoneyField label={t('settings.rates.night1')} value={pay.ordinary.night1} onChange={(v) => setOrd('night1', v)} />
-        <MoneyField label={t('settings.rates.night2')} value={pay.ordinary.night2} onChange={(v) => setOrd('night2', v)} />
-        <MoneyField label={t('settings.rates.saturday')} value={pay.ordinary.saturday} onChange={(v) => setOrd('saturday', v)} />
-        <MoneyField label={t('settings.rates.sunday')} value={pay.ordinary.sunday} onChange={(v) => setOrd('sunday', v)} />
-        <MoneyField label={t('settings.rates.publicHoliday')} value={pay.ordinary.publicHoliday} onChange={(v) => setOrd('publicHoliday', v)} />
+      <p className="mt-1 text-xs text-[#71717A]">{t('settings.rates.bandsHint')}</p>
+      <div className="mt-3 max-w-xs">
+        <MoneyField
+          label={t('settings.rates.baseRate')}
+          value={pay.base}
+          onChange={(v) => setPay((p) => ({ ...p, base: v }))}
+        />
+      </div>
+
+      <ul className="mt-4 space-y-4">
+        {pay.bands.map((band) => (
+          <li
+            key={band.id}
+            className="rounded-lg border border-[#27272A] bg-[#18181B] p-4"
+          >
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+              <TextInput
+                label={t('settings.rates.bandName')}
+                value={band.name}
+                onChange={(e) => updateBand(band.id, { name: e.target.value })}
+              />
+              <Button variant="white" size="sm" className="mt-6 shrink-0" onClick={() => removeBand(band.id)}>
+                {t('settings.rates.bandRemove')}
+              </Button>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {DAY_LABELS.map((label, dow) => {
+                const on = band.days.includes(dow)
+                return (
+                  <button
+                    key={label}
+                    type="button"
+                    onClick={() => {
+                      const days = on
+                        ? band.days.filter((d) => d !== dow)
+                        : [...band.days, dow].sort((a, b) => a - b)
+                      updateBand(band.id, { days })
+                    }}
+                    className={
+                      on
+                        ? 'rounded-full bg-[#2A3018] px-2.5 py-1 text-xs font-semibold text-[#C8E664]'
+                        : 'rounded-full border border-[#27272A] px-2.5 py-1 text-xs text-[#71717A]'
+                    }
+                  >
+                    {t(`settings.rates.day.${label}`)}
+                  </button>
+                )
+              })}
+            </div>
+            <div className="mt-3 grid gap-3 sm:grid-cols-3">
+              <TimeInput
+                label={t('settings.rates.bandFrom')}
+                value={minutesToTime(band.startMinute)}
+                onChange={(value) => updateBand(band.id, { startMinute: timeToMinutesLocal(value) })}
+              />
+              <TimeInput
+                label={t('settings.rates.bandTo')}
+                value={minutesToTime(band.endMinute >= 1440 ? 0 : band.endMinute)}
+                onChange={(value) => updateBand(band.id, { endMinute: timeToMinutesLocal(value) })}
+              />
+              <MoneyField
+                label={t('settings.rates.bandRate')}
+                value={band.rate}
+                onChange={(v) => updateBand(band.id, { rate: v })}
+              />
+            </div>
+          </li>
+        ))}
+      </ul>
+      <Button variant="white" className="mt-3" onClick={addBand}>
+        + {t('settings.rates.bandAdd')}
+      </Button>
+
+      <div className="mt-4 max-w-xs">
+        <MoneyField
+          label={t('settings.rates.publicHoliday')}
+          value={pay.publicHoliday}
+          onChange={(v) => setPay((p) => ({ ...p, publicHoliday: v }))}
+        />
       </div>
 
       <label className="mt-6 flex cursor-pointer items-center gap-2 text-sm text-[#F4F4F5]">

@@ -12,7 +12,6 @@ import {
 import {
   cycleStart as engineCycleStart,
   summarizeRange as engineSummarizeRange,
-  type HourKind,
   type RangeSummaryDto,
   type ReportContext,
   type YearStartMode,
@@ -245,7 +244,7 @@ export function buildReportStats(
 export type JobRangeSummary = {
   gross: number
   minutes: number
-  byKind: Partial<Record<HourKind, number>>
+  byKind: Partial<Record<string, number>>
 }
 
 export type RangeSummary = {
