@@ -1,14 +1,27 @@
+import {
+  cadenceFromLegacyInterval,
+  firstIndexOnOrAfter,
+  nthDue,
+  occurrencesBetween,
+  type Cadence,
+} from '@my-pay/engine'
 import type { PayCycle, Period } from './timesheet'
 import { addDays, diffDays, parseIsoDate, toIsoDate } from './timesheet'
 
 export type DebtInterval = 'weekly' | 'fortnightly' | 'monthly'
+export type DebtKind = 'installment' | 'ongoing' | 'rent'
+
+export const VIRTUAL_RENT_ID = '__virtual_rent__'
 
 export type DebtRecord = {
   id: string
   name: string
-  totalCents: number
-  installments: number
-  remaining: number
+  kind: DebtKind
+  totalCents: number | null
+  installments: number | null
+  remaining: number | null
+  amountCents: number
+  cadence: Cadence
   interval: DebtInterval
   nextDueDate: string
   sectionName?: string | null
@@ -27,14 +40,27 @@ export type DebtOccurrence = {
   name: string
   dueDate: string
   installment: number
-  installments: number
+  installments: number | null
   amountCents: number
   sectionColor?: string | null
+  kind: DebtKind
+}
+
+export type DebtDetail = {
+  record: DebtRecord
+  leftCents: number
+  done: number
+  totalInstallments: number | null
+  complete: boolean
+  nextDueDate: string | null
 }
 
 export type DebtTableRow =
   | { kind: 'upcoming'; paymentDate: string; jobName: string; netCents: number }
-  | { kind: 'debt'; occurrence: DebtOccurrence }
+  | { kind: 'debt'; occurrence: DebtOccurrence; detail: DebtDetail }
+  | { kind: 'other_toggle'; count: number }
+  | { kind: 'other'; detail: DebtDetail }
+  | { kind: 'after_fixed'; amountCents: number }
   | { kind: 'remaining'; amountCents: number }
 
 export type DebtTableResult = {
@@ -42,7 +68,12 @@ export type DebtTableResult = {
   nextPayday: string
   rows: DebtTableRow[]
   paidInWindow: DebtOccurrence[]
+  rent: DebtRecord
+  otherDebtDetails: DebtDetail[]
   debtTotalCents: number
+  fixedCents: number
+  netCents: number
+  afterFixedCents: number
   remainingCents: number
 }
 
@@ -58,13 +89,52 @@ export type SortableDebt = DebtRecord & { createdAt: string }
 
 const CYCLE_DAYS: Record<PayCycle, number> = { weekly: 7, fortnightly: 14 }
 
-export function installmentCents(debt: Pick<DebtRecord, 'totalCents' | 'installments'>, n: number): number {
-  const { totalCents, installments } = debt
+export function cadenceOf(record: Pick<DebtRecord, 'cadence' | 'interval'>): Cadence {
+  if (record.cadence) return record.cadence
+  return cadenceFromLegacyInterval(record.interval)
+}
+
+export function intervalFromCadence(cadence: Cadence): DebtInterval {
+  if (cadence.unit === 'week' && cadence.every === 1) return 'weekly'
+  if (cadence.unit === 'week' && cadence.every === 2) return 'fortnightly'
+  return 'monthly'
+}
+
+export function virtualRentRow(todayIso: string): DebtRecord {
+  return {
+    id: VIRTUAL_RENT_ID,
+    name: 'Rent',
+    kind: 'rent',
+    totalCents: null,
+    installments: null,
+    remaining: null,
+    amountCents: 0,
+    cadence: { every: 1, unit: 'week' },
+    interval: 'weekly',
+    nextDueDate: todayIso,
+  }
+}
+
+export function resolveRent(debts: DebtRecord[], todayIso: string): DebtRecord {
+  return debts.find((d) => d.kind === 'rent') ?? virtualRentRow(todayIso)
+}
+
+export function installmentCents(
+  debt: Pick<DebtRecord, 'totalCents' | 'installments'>,
+  n: number,
+): number {
+  const totalCents = debt.totalCents ?? 0
+  const installments = debt.installments ?? 1
   if (n < 1 || n > installments) return 0
   const base = Math.floor(totalCents / installments)
   const remainder = totalCents - base * installments
   if (n === installments) return base + remainder
   return base
+}
+
+export function occurrenceCents(debt: DebtRecord, installment: number): number {
+  if (debt.kind === 'installment') return installmentCents(debt, installment)
+  return debt.amountCents
 }
 
 function payOffset(schedule: JobSchedule): number {
@@ -106,59 +176,69 @@ function addMonthsClamped(base: Date, months: number): Date {
 }
 
 export function dueDateForInstallment(debt: DebtRecord, k: number): string {
-  const anchor = parseIsoDate(debt.nextDueDate)
-  if (k === 0) return debt.nextDueDate
-  if (debt.interval === 'weekly') return toIsoDate(addDays(anchor, k * 7))
-  if (debt.interval === 'fortnightly') return toIsoDate(addDays(anchor, k * 14))
-  return toIsoDate(addMonthsClamped(anchor, k))
+  const cadence = cadenceOf(debt)
+  return nthDue(debt.nextDueDate, cadence, k)
 }
 
-/** First payment date for a debt whose stored next due is the current remaining anchor. */
 export function startDateFromDebt(
-  debt: Pick<DebtRecord, 'installments' | 'remaining' | 'interval' | 'nextDueDate'>,
+  debt: Pick<DebtRecord, 'kind' | 'installments' | 'remaining' | 'cadence' | 'interval' | 'nextDueDate'>,
 ): string {
+  if (debt.kind !== 'installment' || debt.remaining == null || debt.installments == null) {
+    return debt.nextDueDate
+  }
   const paidBefore = debt.installments - debt.remaining
   if (paidBefore <= 0) return debt.nextDueDate
   const anchor = parseIsoDate(debt.nextDueDate)
-  if (debt.interval === 'weekly') return toIsoDate(addDays(anchor, -paidBefore * 7))
-  if (debt.interval === 'fortnightly') return toIsoDate(addDays(anchor, -paidBefore * 14))
-  return toIsoDate(addMonthsClamped(anchor, -paidBefore))
-}
-
-export function scheduleFromStart(input: {
-  totalCents: number
-  installments: number
-  interval: DebtInterval
-  startDate: string
-}): DebtRecord {
-  return {
-    id: '',
-    name: '',
-    totalCents: input.totalCents,
-    installments: input.installments,
-    remaining: input.installments,
-    interval: input.interval,
-    nextDueDate: input.startDate,
-  }
+  const cadence = cadenceOf(debt)
+  if (cadence.unit === 'day') return toIsoDate(addDays(anchor, -paidBefore * cadence.every))
+  if (cadence.unit === 'week') return toIsoDate(addDays(anchor, -paidBefore * cadence.every * 7))
+  if (cadence.unit === 'month') return toIsoDate(addMonthsClamped(anchor, -paidBefore * cadence.every))
+  return toIsoDate(addMonthsClamped(anchor, -paidBefore * cadence.every * 12))
 }
 
 function installmentNumber(debt: DebtRecord, k: number): number {
+  if (debt.kind !== 'installment' || debt.installments == null || debt.remaining == null) {
+    return k + 1
+  }
   return debt.installments - debt.remaining + k + 1
+}
+
+function indexForDueDate(debt: DebtRecord, dueIso: string): number {
+  const cadence = cadenceOf(debt)
+  const k = firstIndexOnOrAfter(debt.nextDueDate, cadence, dueIso)
+  return k
 }
 
 function paidSet(debt: DebtRecord): Set<number> {
   return new Set(debt.paidInstallments ?? [])
 }
 
-/** Remaining installments with due >= today, excluding user-marked paid. */
 export function activeInstallmentIndices(debt: DebtRecord, todayIso: string): number[] {
   const today = parseIsoDate(todayIso)
   const paid = paidSet(debt)
   const out: number[] = []
-  for (let k = 0; k < debt.remaining; k++) {
-    const inst = installmentNumber(debt, k)
-    if (paid.has(inst)) continue
-    if (parseIsoDate(dueDateForInstallment(debt, k)) >= today) out.push(k)
+
+  if (debt.kind === 'installment' && debt.remaining != null) {
+    for (let k = 0; k < debt.remaining; k++) {
+      const inst = installmentNumber(debt, k)
+      if (paid.has(inst)) continue
+      if (parseIsoDate(dueDateForInstallment(debt, k)) >= today) out.push(k)
+    }
+    return out
+  }
+
+  const cadence = cadenceOf(debt)
+  let k = firstIndexOnOrAfter(debt.nextDueDate, cadence, todayIso)
+  for (let guard = 0; guard < 500; guard++) {
+    const due = nthDue(debt.nextDueDate, cadence, k)
+    if (parseIsoDate(due) < today) {
+      k += 1
+      continue
+    }
+    const inst = k + 1
+    if (!paid.has(inst)) out.push(k)
+    k += 1
+    if (out.length >= 120) break
   }
   return out
 }
@@ -166,7 +246,7 @@ export function activeInstallmentIndices(debt: DebtRecord, todayIso: string): nu
 export function debtTotalLeftCents(debt: DebtRecord, todayIso: string): number {
   let sum = 0
   for (const k of activeInstallmentIndices(debt, todayIso)) {
-    sum += installmentCents(debt, installmentNumber(debt, k))
+    sum += occurrenceCents(debt, installmentNumber(debt, k))
   }
   return sum
 }
@@ -180,15 +260,9 @@ export function sortDebts(debts: SortableDebt[], mode: DebtSortMode, todayIso: s
       case 'oldest':
         return a.createdAt.localeCompare(b.createdAt)
       case 'remainingAsc':
-        return (
-          activeInstallmentIndices(a, todayIso).length -
-          activeInstallmentIndices(b, todayIso).length
-        )
+        return activeInstallmentIndices(a, todayIso).length - activeInstallmentIndices(b, todayIso).length
       case 'remainingDesc':
-        return (
-          activeInstallmentIndices(b, todayIso).length -
-          activeInstallmentIndices(a, todayIso).length
-        )
+        return activeInstallmentIndices(b, todayIso).length - activeInstallmentIndices(a, todayIso).length
       case 'amountDesc':
         return debtTotalLeftCents(b, todayIso) - debtTotalLeftCents(a, todayIso)
       case 'amountAsc':
@@ -208,9 +282,30 @@ function occurrenceAt(debt: DebtRecord, k: number): DebtOccurrence {
     dueDate: dueDateForInstallment(debt, k),
     installment: inst,
     installments: debt.installments,
-    amountCents: installmentCents(debt, inst),
+    amountCents: occurrenceCents(debt, inst),
     sectionColor: debt.sectionColor,
+    kind: debt.kind,
   }
+}
+
+function ongoingOccurrencesInRange(
+  debt: DebtRecord,
+  fromInclusive: string,
+  toExclusive: string,
+  todayIso: string,
+): DebtOccurrence[] {
+  const cadence = cadenceOf(debt)
+  const paid = paidSet(debt)
+  const dates = occurrencesBetween(debt.nextDueDate, cadence, fromInclusive, toExclusive)
+  const list: DebtOccurrence[] = []
+  for (const due of dates) {
+    if (due < todayIso) continue
+    const k = indexForDueDate(debt, due)
+    const inst = k + 1
+    if (paid.has(inst)) continue
+    list.push({ ...occurrenceAt(debt, k), dueDate: due })
+  }
+  return list
 }
 
 export function paidOccurrencesInRange(
@@ -223,12 +318,24 @@ export function paidOccurrencesInRange(
   const from = parseIsoDate(fromInclusive)
   const to = parseIsoDate(toExclusive)
   const list: DebtOccurrence[] = []
-  for (let k = 0; k < debt.remaining; k++) {
-    const inst = installmentNumber(debt, k)
-    if (!paid.has(inst)) continue
-    const due = parseIsoDate(dueDateForInstallment(debt, k))
-    if (due < from || due >= to) continue
-    list.push(occurrenceAt(debt, k))
+
+  if (debt.kind === 'installment' && debt.remaining != null) {
+    for (let k = 0; k < debt.remaining; k++) {
+      const inst = installmentNumber(debt, k)
+      if (!paid.has(inst)) continue
+      const due = parseIsoDate(dueDateForInstallment(debt, k))
+      if (due < from || due >= to) continue
+      list.push(occurrenceAt(debt, k))
+    }
+  } else {
+    const cadence = cadenceOf(debt)
+    const dates = occurrencesBetween(debt.nextDueDate, cadence, fromInclusive, toExclusive)
+    for (const due of dates) {
+      const k = indexForDueDate(debt, due)
+      const inst = k + 1
+      if (!paid.has(inst)) continue
+      list.push({ ...occurrenceAt(debt, k), dueDate: due })
+    }
   }
   return list.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.name.localeCompare(b.name))
 }
@@ -239,6 +346,9 @@ export function occurrencesInRange(
   toExclusive: string,
   todayIso: string,
 ): DebtOccurrence[] {
+  if (debt.kind !== 'installment') {
+    return ongoingOccurrencesInRange(debt, fromInclusive, toExclusive, todayIso)
+  }
   const from = parseIsoDate(fromInclusive)
   const to = parseIsoDate(toExclusive)
   const list: DebtOccurrence[] = []
@@ -250,14 +360,38 @@ export function occurrencesInRange(
   return list.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.name.localeCompare(b.name))
 }
 
-export function estimatedNetCents(
-  periods: Period[],
-  jobId: string,
-  paymentDate: string,
-): number {
+export function estimatedNetCents(periods: Period[], jobId: string, paymentDate: string): number {
   const period = periods.find((p) => p.jobId === jobId && p.paymentDate === paymentDate)
   if (!period?.totals) return 0
   return Math.round(period.totals.net * 100)
+}
+
+export function debtDetail(record: DebtRecord, todayIso: string): DebtDetail {
+  const active = activeInstallmentIndices(record, todayIso)
+  const done =
+    record.kind === 'installment' && record.installments != null
+      ? record.installments - active.length
+      : (record.paidInstallments?.length ?? 0)
+  const complete = active.length === 0
+  const nextDueDate = active.length > 0 ? dueDateForInstallment(record, active[0]) : null
+  let leftCents = 0
+  for (const k of active) {
+    leftCents += occurrenceCents(record, installmentNumber(record, k))
+  }
+  return {
+    record,
+    leftCents,
+    done,
+    totalInstallments: record.installments,
+    complete,
+    nextDueDate,
+  }
+}
+
+export function nextDueForOther(record: DebtRecord, todayIso: string): string | null {
+  const active = activeInstallmentIndices(record, todayIso)
+  if (active.length === 0) return null
+  return dueDateForInstallment(record, active[0])
 }
 
 export function buildDebtTable(input: {
@@ -273,9 +407,34 @@ export function buildDebtTable(input: {
   const nextPay = followingPayday(upcomingPayday, schedule.payCycle)
   const netCents = estimatedNetCents(periods, jobId, upcomingPayday)
 
+  const rent = resolveRent(debts, todayIso)
+  const nonRent = debts.filter((d) => d.kind !== 'rent' && d.id !== VIRTUAL_RENT_ID)
+
   const deduct: DebtOccurrence[] = []
   const paidInWindow: DebtOccurrence[] = []
-  for (const debt of debts) {
+
+  const rentHits = occurrencesInRange(rent, upcomingPayday, nextPay, todayIso)
+  if (rentHits.length === 0) {
+    const nextActive = activeInstallmentIndices(rent, todayIso)[0]
+    const inst = nextActive !== undefined ? installmentNumber(rent, nextActive) : 1
+    deduct.push({
+      debtId: rent.id,
+      name: rent.name,
+      dueDate:
+        nextActive !== undefined
+          ? dueDateForInstallment(rent, nextActive)
+          : rent.nextDueDate,
+      installment: inst,
+      installments: null,
+      amountCents: 0,
+      kind: 'rent',
+    })
+  } else {
+    deduct.push(...rentHits)
+  }
+  paidInWindow.push(...paidOccurrencesInRange(rent, upcomingPayday, nextPay))
+
+  for (const debt of nonRent) {
     deduct.push(...occurrencesInRange(debt, upcomingPayday, nextPay, todayIso))
     paidInWindow.push(...paidOccurrencesInRange(debt, upcomingPayday, nextPay))
   }
@@ -283,20 +442,51 @@ export function buildDebtTable(input: {
   paidInWindow.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.name.localeCompare(b.name))
 
   const debtTotalCents = deduct.reduce((sum, row) => sum + row.amountCents, 0)
-  const remainingCents = netCents - debtTotalCents
+  const fixedCents = debtTotalCents
+  const afterFixedCents = netCents - fixedCents
+  const remainingCents = afterFixedCents
+
+  const otherDebtDetails = nonRent
+    .map((record) => debtDetail(record, todayIso))
+  .filter((detail) => {
+      const hasInWindow = deduct.some((o) => o.debtId === detail.record.id)
+      return !hasInWindow
+    })
+    .sort((a, b) => {
+      const da = a.nextDueDate ?? '9999-99-99'
+      const db = b.nextDueDate ?? '9999-99-99'
+      return da.localeCompare(db)
+    })
 
   const rows: DebtTableRow[] = [
     { kind: 'upcoming', paymentDate: upcomingPayday, jobName, netCents },
-    ...deduct.map((occurrence) => ({ kind: 'debt' as const, occurrence })),
+    ...deduct.map((occurrence) => ({
+      kind: 'debt' as const,
+      occurrence,
+      detail: debtDetail(
+        occurrence.debtId === rent.id ? rent : nonRent.find((d) => d.id === occurrence.debtId)!,
+        todayIso,
+      ),
+    })),
+    { kind: 'after_fixed', amountCents: afterFixedCents },
     { kind: 'remaining', amountCents: remainingCents },
   ]
+
+  if (otherDebtDetails.length > 0) {
+    rows.splice(rows.length - 2, 0, { kind: 'other_toggle', count: otherDebtDetails.length })
+  }
 
   return {
     upcomingPayday,
     nextPayday: nextPay,
     rows,
     paidInWindow,
+    rent,
+    otherDebtDetails,
     debtTotalCents,
+    fixedCents,
+    netCents,
+    afterFixedCents,
     remainingCents,
   }
 }
@@ -320,30 +510,49 @@ export type DebtSummary = {
 }
 
 export function debtSummary(input: {
+  kind: DebtKind
   totalCents: number
   installments: number
-  interval: DebtInterval
+  cadence: Cadence
   startDate: string
   todayIso: string
-}): DebtSummary {
+  amountCents?: number
+}): DebtSummary | null {
+  if (input.kind === 'ongoing') {
+    return {
+      perInstallmentCents: input.amountCents ?? 0,
+      totalLeftCents: input.amountCents ?? 0,
+      installmentsLeft: 1,
+      alreadyPaidCount: 0,
+      nextPaymentDate: input.startDate,
+      lastPaymentDate: input.startDate,
+    }
+  }
+  if (input.kind !== 'installment') return null
   const installments = Math.max(1, Math.floor(input.installments))
-  const debt = scheduleFromStart({
+  const debt: DebtRecord = {
+    id: '',
+    name: '',
+    kind: 'installment',
     totalCents: input.totalCents,
     installments,
-    interval: input.interval,
-    startDate: input.startDate,
-  })
+    remaining: installments,
+    amountCents: 0,
+    cadence: input.cadence,
+    interval: 'fortnightly',
+    nextDueDate: input.startDate,
+  }
   const active = activeInstallmentIndices(debt, input.todayIso)
   const alreadyPaidCount = installments - active.length
   let totalLeftCents = 0
   for (const k of active) {
-    totalLeftCents += installmentCents(debt, k + 1)
+    totalLeftCents += occurrenceCents(debt, k + 1)
   }
   const nextK = active[0]
   const nextPaymentDate =
     nextK !== undefined ? dueDateForInstallment(debt, nextK) : dueDateForInstallment(debt, installments - 1)
   const perInstallmentCents =
-    nextK !== undefined ? installmentCents(debt, nextK + 1) : installmentCents(debt, installments)
+    nextK !== undefined ? occurrenceCents(debt, nextK + 1) : occurrenceCents(debt, installments)
   return {
     perInstallmentCents,
     totalLeftCents,
@@ -354,11 +563,35 @@ export function debtSummary(input: {
   }
 }
 
-/** Installments already settled by date, plus those paid before tracking. */
 export function completedInstallmentCount(debt: DebtRecord, todayIso: string): number {
-  return debt.installments - activeInstallmentIndices(debt, todayIso).length
+  if (debt.kind === 'installment' && debt.installments != null) {
+    return debt.installments - activeInstallmentIndices(debt, todayIso).length
+  }
+  return debt.paidInstallments?.length ?? 0
 }
 
 export function isDebtComplete(debt: DebtRecord, todayIso: string): boolean {
   return activeInstallmentIndices(debt, todayIso).length === 0
+}
+
+export function scheduleFromStart(input: {
+  kind: DebtKind
+  totalCents?: number
+  installments?: number
+  amountCents: number
+  cadence: Cadence
+  startDate: string
+}): DebtRecord {
+  return {
+    id: '',
+    name: '',
+    kind: input.kind,
+    totalCents: input.totalCents ?? null,
+    installments: input.installments ?? null,
+    remaining: input.installments ?? null,
+    amountCents: input.amountCents,
+    cadence: input.cadence,
+    interval: intervalFromCadence(input.cadence),
+    nextDueDate: input.startDate,
+  }
 }

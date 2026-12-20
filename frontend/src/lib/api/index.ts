@@ -242,12 +242,24 @@ export type DebtSection = {
   color: string
 }
 
+export type DebtKind = 'installment' | 'ongoing' | 'rent'
+export type CadenceUnit = 'day' | 'week' | 'month' | 'year'
+
+export type DebtCadence = {
+  every: number
+  unit: CadenceUnit
+}
+
 type DebtDto = {
   id: string
   name: string
-  totalCents: number
-  installments: number
-  remaining: number
+  kind: DebtKind
+  totalCents: number | null
+  installments: number | null
+  remaining: number | null
+  amountCents: number | null
+  every: number
+  unit: CadenceUnit
   interval: 'weekly' | 'fortnightly' | 'monthly'
   nextDueDate: string
   sectionName: string | null
@@ -259,9 +271,12 @@ type DebtDto = {
 export type Debt = {
   id: string
   name: string
-  total: number
-  installments: number
-  remaining: number
+  kind: DebtKind
+  total: number | null
+  installments: number | null
+  remaining: number | null
+  amount: number | null
+  cadence: DebtCadence
   interval: 'weekly' | 'fortnightly' | 'monthly'
   nextDueDate: string
   section: DebtSection | null
@@ -273,9 +288,12 @@ function debtFromDto(dto: DebtDto): Debt {
   return {
     id: dto.id,
     name: dto.name,
-    total: dto.totalCents / 100,
+    kind: dto.kind ?? 'installment',
+    total: dto.totalCents == null ? null : dto.totalCents / 100,
     installments: dto.installments,
     remaining: dto.remaining,
+    amount: dto.amountCents == null ? null : dto.amountCents / 100,
+    cadence: { every: dto.every ?? 1, unit: dto.unit ?? 'week' },
     interval: dto.interval,
     nextDueDate: dto.nextDueDate,
     section:
@@ -297,28 +315,71 @@ export async function listDebts(): Promise<Debt[]> {
   return debts.map(debtFromDto)
 }
 
-export type DebtInput = {
-  name: string
-  total: number
-  installments: number
-  remaining: number
-  interval: Debt['interval']
-  nextDueDate: string
-  section: DebtSection | null
+export type DebtInput =
+  | {
+      kind: 'installment'
+      name: string
+      total: number
+      installments: number
+      remaining: number
+      nextDueDate: string
+      cadence?: DebtCadence
+      interval?: Debt['interval']
+      section: DebtSection | null
+    }
+  | {
+      kind: 'ongoing'
+      name: string
+      amount: number
+      nextDueDate: string
+      cadence: DebtCadence
+      section: DebtSection | null
+    }
+  | {
+      kind: 'rent'
+      amount: number
+      nextDueDate: string
+      cadence: DebtCadence
+    }
+
+function debtBodyFromInput(body: DebtInput) {
+  const section = 'section' in body ? sectionToDto(body.section) : { sectionName: null, sectionColor: null }
+  if (body.kind === 'installment') {
+    return {
+      kind: 'installment' as const,
+      name: body.name,
+      totalCents: Math.round(body.total * 100),
+      installments: body.installments,
+      remaining: body.remaining,
+      nextDueDate: body.nextDueDate,
+      cadence: body.cadence,
+      interval: body.interval,
+      ...section,
+    }
+  }
+  if (body.kind === 'ongoing') {
+    return {
+      kind: 'ongoing' as const,
+      name: body.name,
+      amountCents: Math.round(body.amount * 100),
+      nextDueDate: body.nextDueDate,
+      cadence: body.cadence,
+      ...section,
+    }
+  }
+  return {
+    kind: 'rent' as const,
+    amountCents: Math.round(body.amount * 100),
+    nextDueDate: body.nextDueDate,
+    cadence: body.cadence,
+    ...section,
+  }
 }
 
 export async function createDebt(body: DebtInput): Promise<Debt> {
   const { debt } = await api<{ debt: DebtDto }>('/debts', {
     method: 'POST',
-    body: {
-      name: body.name,
-      totalCents: Math.round(body.total * 100),
-      installments: body.installments,
-      remaining: body.remaining,
-      interval: body.interval,
-      nextDueDate: body.nextDueDate,
-      ...sectionToDto(body.section),
-    },
+    body: debtBodyFromInput(body),
   })
   return debtFromDto(debt)
 }
@@ -326,15 +387,7 @@ export async function createDebt(body: DebtInput): Promise<Debt> {
 export async function updateDebt(id: string, body: DebtInput): Promise<Debt> {
   const { debt } = await api<{ debt: DebtDto }>(`/debts/${id}`, {
     method: 'PATCH',
-    body: {
-      name: body.name,
-      totalCents: Math.round(body.total * 100),
-      installments: body.installments,
-      remaining: body.remaining,
-      interval: body.interval,
-      nextDueDate: body.nextDueDate,
-      ...sectionToDto(body.section),
-    },
+    body: debtBodyFromInput(body),
   })
   return debtFromDto(debt)
 }
@@ -353,4 +406,62 @@ export async function setDebtInstallmentPaid(
     body: { installment, paid },
   })
   return debtFromDto(debt)
+}
+
+/* ---------------------------------------------------------- saving planner */
+export type SavingTierMode = 't10' | 't15' | 't20' | 'warm1' | 'warm2' | 'warm3' | 'custom'
+
+export type SavingPlannerState = {
+  spendEmaCents: number
+  checkins: number
+}
+
+export type SavingPlan = {
+  payday: string
+  mode: SavingTierMode
+  customCents: number | null
+  leftoverCents: number | null
+  checkinOn: string | null
+  netCents: number
+  fixedCents: number
+  savingCents: number
+}
+
+export type SavingTier = {
+  mode: SavingTierMode
+  amountCents: number
+  bps: number
+}
+
+export async function getSavingPlanner(): Promise<{ state: SavingPlannerState; plans: SavingPlan[] }> {
+  return api('/saving-planner')
+}
+
+export async function saveSavingPlan(
+  payday: string,
+  body: { mode: SavingTierMode; customCents?: number | null; netCents: number; fixedCents: number },
+): Promise<{ plan: SavingPlan; tiers: SavingTier[]; disposableCents: number }> {
+  return api(`/saving-plans/${payday}`, { method: 'PUT', body })
+}
+
+export async function submitSavingCheckin(
+  payday: string,
+  body: {
+    mode: SavingTierMode
+    customCents?: number | null
+    leftoverCents: number
+    checkinOn: string
+    netCents: number
+    fixedCents: number
+    periodStart: string
+    periodEnd: string
+  },
+): Promise<{
+  state: SavingPlannerState
+  plan: SavingPlan | null
+  tiers: SavingTier[]
+  disposableCents: number
+  skipped: boolean
+}> {
+  return api(`/saving-plans/${payday}/checkin`, { method: 'PUT', body })
 }

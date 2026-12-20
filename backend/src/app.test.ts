@@ -424,13 +424,18 @@ describe('debts', () => {
         {
           id: 'd1',
           name: 'Laptop',
+          kind: 'installment',
           total_cents: 200_000,
           installments: 4,
           remaining: 2,
+          amount_cents: null,
+          every: 2,
+          unit: 'week',
           due_interval: 'fortnightly',
           next_due_date: '2026-12-20',
           section_name: 'AfterPay',
           section_color: '#B2FCE4',
+          paid_installments: [],
           created_at: '2026-11-01T00:00:00.000Z',
         },
       ],
@@ -440,9 +445,12 @@ describe('debts', () => {
     expect(res.body.debts[0]).toMatchObject({
       id: 'd1',
       name: 'Laptop',
+      kind: 'installment',
       totalCents: 200_000,
       installments: 4,
       remaining: 2,
+      every: 2,
+      unit: 'week',
       interval: 'fortnightly',
       nextDueDate: '2026-12-20',
       sectionName: 'AfterPay',
@@ -491,9 +499,13 @@ describe('debt paid instalments', () => {
         {
           id: debtId,
           name: 'AfterPay',
+          kind: 'installment',
           total_cents: 100_00,
           installments: 4,
           remaining: 4,
+          amount_cents: null,
+          every: 2,
+          unit: 'week',
           due_interval: 'fortnightly',
           next_due_date: '2026-12-20',
           paid_installments: [],
@@ -517,6 +529,7 @@ describe('debts validation', () => {
       .post('/api/debts')
       .set(auth)
       .send({
+        kind: 'installment',
         name: '',
         totalCents: 0,
         installments: 4,

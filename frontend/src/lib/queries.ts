@@ -11,6 +11,9 @@ import {
   listDebts,
   listSavings,
   setDebtInstallmentPaid,
+  getSavingPlanner,
+  saveSavingPlan,
+  submitSavingCheckin,
   updateDebt,
   updateSaving,
   type BootstrapResponse,
@@ -19,6 +22,9 @@ import {
   type PeriodPayload,
   type Profile,
   type Saving,
+  type SavingPlan,
+  type SavingPlannerState,
+  type SavingTierMode,
   type TaxProfileDto,
 } from './api'
 import { readStoredBootstrap, writeStoredBootstrap } from './bootstrapStorage'
@@ -188,6 +194,80 @@ export function useDebts() {
     update,
     remove,
     markPaid,
+    retry: () => void query.refetch(),
+  }
+}
+
+export type SavingPlannerCache = {
+  state: SavingPlannerState
+  plans: SavingPlan[]
+}
+
+export function savingPlannerKey(email: string | null) {
+  return ['saving-planner', email] as const
+}
+
+export function useSavingPlanner() {
+  const { user } = useAuth()
+  const email = user?.email ?? null
+  const queryClient = useQueryClient()
+  const query = useQuery({
+    queryKey: savingPlannerKey(email),
+    queryFn: getSavingPlanner,
+    enabled: email !== null,
+  })
+
+  const patch = useCallback(
+    (next: SavingPlannerCache) => {
+      if (!email) return
+      queryClient.setQueryData<SavingPlannerCache>(savingPlannerKey(email), next)
+    },
+    [email, queryClient],
+  )
+
+  const savePlan = useCallback(
+    async (
+      payday: string,
+      body: { mode: SavingTierMode; customCents?: number | null; netCents: number; fixedCents: number },
+    ) => {
+      const result = await saveSavingPlan(payday, body)
+      const prev = queryClient.getQueryData<SavingPlannerCache>(savingPlannerKey(email)) ?? {
+        state: { spendEmaCents: 0, checkins: 0 },
+        plans: [],
+      }
+      const plans = prev.plans.filter((p) => p.payday !== payday)
+      plans.unshift(result.plan)
+      patch({ state: prev.state, plans })
+      return result
+    },
+    [email, patch, queryClient],
+  )
+
+  const checkin = useCallback(
+    async (
+      payday: string,
+      body: Parameters<typeof submitSavingCheckin>[1],
+    ) => {
+      const result = await submitSavingCheckin(payday, body)
+      const prev = queryClient.getQueryData<SavingPlannerCache>(savingPlannerKey(email)) ?? {
+        state: { spendEmaCents: 0, checkins: 0 },
+        plans: [],
+      }
+      const plans = prev.plans.filter((p) => p.payday !== payday)
+      if (result.plan) plans.unshift(result.plan)
+      patch({ state: result.state, plans })
+      return result
+    },
+    [email, patch, queryClient],
+  )
+
+  return {
+    state: query.data?.state ?? { spendEmaCents: 0, checkins: 0 },
+    plans: query.data?.plans ?? [],
+    loading: query.isLoading,
+    error: query.isError,
+    savePlan,
+    checkin,
     retry: () => void query.refetch(),
   }
 }

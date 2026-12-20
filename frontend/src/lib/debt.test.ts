@@ -19,6 +19,23 @@ const fortnightlySchedule = {
   payCycle: 'fortnightly' as const,
 }
 
+const fortnightCadence = { every: 2, unit: 'week' as const }
+
+function installmentRecord(
+  partial: Partial<DebtRecord> & Pick<DebtRecord, 'id' | 'name' | 'nextDueDate'>,
+): DebtRecord {
+  return {
+    kind: 'installment',
+    totalCents: partial.totalCents ?? 10_000,
+    installments: partial.installments ?? 1,
+    remaining: partial.remaining ?? 1,
+    amountCents: 0,
+    cadence: fortnightCadence,
+    interval: 'fortnightly',
+    ...partial,
+  }
+}
+
 describe('installment helpers', () => {
   it('maps installment number and remaining', () => {
     expect(remainingFromInstallmentNumber(4, 2)).toBe(3)
@@ -27,12 +44,13 @@ describe('installment helpers', () => {
 
   it('totals left from start date and today', () => {
     const summary = debtSummary({
+      kind: 'installment',
       totalCents: 400_00,
       installments: 4,
-      interval: 'fortnightly',
+      cadence: fortnightCadence,
       startDate: '2026-12-06',
       todayIso: '2026-12-20',
-    })
+    })!
     expect(summary.alreadyPaidCount).toBe(1)
     expect(summary.installmentsLeft).toBe(3)
     expect(summary.totalLeftCents).toBe(300_00)
@@ -45,8 +63,10 @@ describe('startDateFromDebt', () => {
   it('rewinds fortnightly from the stored next due anchor', () => {
     expect(
       startDateFromDebt({
+        kind: 'installment',
         installments: 4,
         remaining: 3,
+        cadence: fortnightCadence,
         interval: 'fortnightly',
         nextDueDate: '2026-12-20',
       }),
@@ -64,15 +84,14 @@ describe('installmentCents', () => {
 })
 
 describe('user example debt', () => {
-  const debt: DebtRecord = {
+  const debt = installmentRecord({
     id: 'd1',
     name: 'Item A',
     totalCents: 200_000,
     installments: 4,
     remaining: 2,
-    interval: 'fortnightly',
     nextDueDate: '2026-12-20',
-  }
+  })
 
   it('maps remaining 2 to installments 3 and 4', () => {
     expect(installmentCents(debt, 3)).toBe(50_000)
@@ -84,15 +103,14 @@ describe('user example debt', () => {
 describe('pay window paydays 1 and 14', () => {
   it('includes debt due on the 13th in the pay window ending on the 15th', () => {
     const payday = '2027-01-01'
-    const debt: DebtRecord = {
+    const debt = installmentRecord({
       id: 'd',
       name: 'Bill',
       totalCents: 10_000,
       installments: 1,
       remaining: 1,
-      interval: 'fortnightly',
       nextDueDate: '2027-01-13',
-    }
+    })
     const hits = occurrencesInRange(debt, payday, '2027-01-15', '2027-01-01')
     expect(hits).toHaveLength(1)
     expect(hits[0].dueDate).toBe('2027-01-13')
@@ -101,15 +119,16 @@ describe('pay window paydays 1 and 14', () => {
 
 describe('weekly debt inside fortnightly pay cycle', () => {
   it('lists two weekly installments in one pay window', () => {
-    const debt: DebtRecord = {
+    const debt = installmentRecord({
       id: 'w',
       name: 'Weekly',
       totalCents: 20_000,
       installments: 4,
       remaining: 4,
+      cadence: { every: 1, unit: 'week' },
       interval: 'weekly',
       nextDueDate: '2027-01-01',
-    }
+    })
     const hits = occurrencesInRange(debt, '2027-01-01', '2027-01-15', '2026-12-01')
     expect(hits.map((h) => h.dueDate)).toEqual(['2027-01-01', '2027-01-08'])
   })
@@ -117,31 +136,31 @@ describe('weekly debt inside fortnightly pay cycle', () => {
 
 describe('monthly end of month', () => {
   it('clamps Jan 31 + 1 month to Feb 28', () => {
-    const debt: DebtRecord = {
+    const debt = installmentRecord({
       id: 'm',
       name: 'Rent',
       totalCents: 100_000,
       installments: 3,
       remaining: 3,
+      cadence: { every: 1, unit: 'month' },
       interval: 'monthly',
       nextDueDate: '2026-01-31',
-    }
+    })
     expect(dueDateForInstallment(debt, 1)).toBe('2026-02-28')
   })
 })
 
 describe('paid instalments', () => {
   it('excludes a marked instalment from the pay window', () => {
-    const debt: DebtRecord = {
+    const debt = installmentRecord({
       id: 'd',
       name: 'Bill',
       totalCents: 40_000,
       installments: 4,
       remaining: 4,
-      interval: 'fortnightly',
       nextDueDate: '2026-12-20',
       paidInstallments: [2],
-    }
+    })
     const hits = occurrencesInRange(debt, '2026-12-20', '2027-01-15', '2026-12-01')
     expect(hits.some((h) => h.installment === 2)).toBe(false)
     expect(hits.some((h) => h.installment === 1)).toBe(true)
@@ -152,26 +171,8 @@ describe('sortDebts', () => {
   it('orders by amount left descending', () => {
     const today = '2026-12-10'
     const debts: SortableDebt[] = [
-      {
-        id: 'a',
-        name: 'A',
-        totalCents: 10_000,
-        installments: 2,
-        remaining: 2,
-        interval: 'fortnightly',
-        nextDueDate: '2026-12-20',
-        createdAt: '2026-01-01',
-      },
-      {
-        id: 'b',
-        name: 'B',
-        totalCents: 100_000,
-        installments: 2,
-        remaining: 2,
-        interval: 'fortnightly',
-        nextDueDate: '2026-12-20',
-        createdAt: '2026-01-02',
-      },
+      { ...installmentRecord({ id: 'a', name: 'A', totalCents: 10_000, installments: 2, remaining: 2, nextDueDate: '2026-12-20' }), createdAt: '2026-01-01' },
+      { ...installmentRecord({ id: 'b', name: 'B', totalCents: 100_000, installments: 2, remaining: 2, nextDueDate: '2026-12-20' }), createdAt: '2026-01-02' },
     ]
     const sorted = sortDebts(debts, 'amountDesc', today)
     expect(sorted.map((d) => d.id)).toEqual(['b', 'a'])
@@ -197,15 +198,14 @@ describe('buildDebtTable', () => {
         },
       ],
       debts: [
-        {
+        installmentRecord({
           id: 'd1',
           name: 'Item A',
           totalCents: 50_000,
           installments: 2,
           remaining: 1,
-          interval: 'fortnightly',
           nextDueDate: '2026-12-20',
-        },
+        }),
       ],
     })
     expect(table.upcomingPayday).toBe('2026-12-14')

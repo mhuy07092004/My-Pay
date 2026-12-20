@@ -4,9 +4,10 @@ type MoneyFieldProps = {
   label: string
   value: number
   onChange: (value: number) => void
+  allowNegative?: boolean
 }
 
-export function MoneyField({ label, value, onChange }: MoneyFieldProps) {
+export function MoneyField({ label, value, onChange, allowNegative = false }: MoneyFieldProps) {
   const id = useId()
   return (
     <div className="flex min-h-11 items-center justify-between gap-4">
@@ -18,10 +19,13 @@ export function MoneyField({ label, value, onChange }: MoneyFieldProps) {
         <input
           id={id}
           type="number"
-          min={0}
+          min={allowNegative ? undefined : 0}
           step="0.01"
           value={value}
-          onChange={(e) => onChange(Math.max(0, Number(e.target.value) || 0))}
+          onChange={(e) => {
+            const n = Number(e.target.value) || 0
+            onChange(allowNegative ? n : Math.max(0, n))
+          }}
           className="w-full bg-transparent px-2 py-2.5 text-right text-base sm:py-2 sm:text-sm text-[#F4F4F5] focus:outline-none"
         />
       </div>

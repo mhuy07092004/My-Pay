@@ -1,7 +1,8 @@
+import { cadenceFromLegacyInterval } from '@my-pay/engine'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HTML_LANG, isAppLanguage } from '../../src/i18n/config'
-import type { Debt, DebtInput } from '../../src/lib/api'
+import type { Debt, DebtCadence, DebtInput, DebtSection } from '../../src/lib/api'
 import { debtSummary, dueDateForInstallment, scheduleFromStart, startDateFromDebt } from '../../src/lib/debt'
 import { toCents } from '../../src/lib/rates'
 import { formatMoney, startOfDay, toIsoDate } from '../../src/lib/timesheet'
@@ -16,7 +17,8 @@ import { Tabs } from '../tabs/tabs'
 type DebtFormProps = {
   open: boolean
   initial?: Debt | null
-  sectionSuggestions?: DebtInput['section'][]
+  rentMode?: boolean
+  sectionSuggestions?: DebtSection[]
   onClose: () => void
   onSave: (body: DebtInput) => Promise<void>
   onDelete?: () => Promise<void>
@@ -100,18 +102,56 @@ function IntStepper({
   )
 }
 
-export function DebtForm({ open, initial, sectionSuggestions = [], onClose, onSave, onDelete }: DebtFormProps) {
+function intervalToCadence(interval: Debt['interval']): DebtCadence {
+  return cadenceFromLegacyInterval(interval)
+}
+
+export function DebtForm({
+  open,
+  initial,
+  rentMode = false,
+  sectionSuggestions = [],
+  onClose,
+  onSave,
+  onDelete,
+}: DebtFormProps) {
   const { t, i18n } = useTranslation()
   const locale = isAppLanguage(i18n.language) ? HTML_LANG[i18n.language] : 'en'
   const dateFmt = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' })
+  const isRent = rentMode || initial?.kind === 'rent'
 
+  const [debtKind, setDebtKind] = useState<'installment' | 'ongoing'>(
+    initial?.kind === 'ongoing' ? 'ongoing' : 'installment',
+  )
   const [name, setName] = useState(initial?.name ?? '')
-  const [section, setSection] = useState<DebtInput['section']>(initial?.section ?? null)
+  const [section, setSection] = useState(
+    initial && 'section' in initial ? initial.section ?? null : null,
+  )
   const [total, setTotal] = useState(initial?.total ?? 0)
+  const [amount, setAmount] = useState(initial?.amount ?? initial?.total ?? 0)
   const [installments, setInstallments] = useState(initial?.installments ?? 4)
   const [interval, setInterval] = useState<Debt['interval']>(initial?.interval ?? 'fortnightly')
+  const [cadenceCustom, setCadenceCustom] = useState(
+    initial?.cadence &&
+      !(
+        (initial.cadence.every === 1 && initial.cadence.unit === 'week') ||
+        (initial.cadence.every === 2 && initial.cadence.unit === 'week') ||
+        (initial.cadence.every === 1 && initial.cadence.unit === 'month')
+      ),
+  )
+  const [every, setEvery] = useState(initial?.cadence?.every ?? 1)
+  const [unit, setUnit] = useState<DebtCadence['unit']>(initial?.cadence?.unit ?? 'week')
   const [startDate, setStartDate] = useState(() =>
-    initial ? startDateFromDebt(initial) : '',
+    initial
+      ? startDateFromDebt({
+          kind: initial.kind,
+          installments: initial.installments ?? 1,
+          remaining: initial.remaining ?? 1,
+          cadence: initial.cadence,
+          interval: initial.interval,
+          nextDueDate: initial.nextDueDate,
+        })
+      : '',
   )
   const todayIso = useMemo(() => toIsoDate(startOfDay(new Date())), [])
   const [saving, setSaving] = useState(false)
@@ -121,63 +161,119 @@ export function DebtForm({ open, initial, sectionSuggestions = [], onClose, onSa
   const recentSections = useMemo(
     () =>
       sectionSuggestions.filter(
-        (s): s is NonNullable<typeof s> => s !== null && Boolean(s.name && s.color),
+        (s): s is NonNullable<typeof s> => s !== null && Boolean(s?.name && s?.color),
       ),
     [sectionSuggestions],
   )
 
+  const cadence: DebtCadence = cadenceCustom ? { every, unit } : intervalToCadence(interval)
+
   const summary = useMemo(() => {
+    if (isRent) {
+      if (!startDate) return null
+      return debtSummary({
+        kind: 'ongoing',
+        totalCents: toCents(amount) || 0,
+        installments: 1,
+        cadence,
+        startDate,
+        todayIso,
+        amountCents: toCents(amount),
+      })
+    }
+    if (debtKind === 'ongoing') {
+      const amountCents = toCents(amount)
+      if (amountCents <= 0 || !startDate) return null
+      return debtSummary({
+        kind: 'ongoing',
+        totalCents: amountCents,
+        installments: 1,
+        cadence,
+        startDate,
+        todayIso,
+        amountCents,
+      })
+    }
     const totalCents = toCents(total)
     if (totalCents <= 0 || installments < 1 || !startDate) return null
     return debtSummary({
+      kind: 'installment',
       totalCents,
       installments,
-      interval,
+      cadence,
       startDate,
       todayIso,
     })
-  }, [total, installments, interval, startDate, todayIso])
+  }, [isRent, debtKind, total, amount, installments, cadence, startDate, todayIso])
 
   const schedulePreview = useMemo(() => {
-    if (!startDate || installments < 1) return []
+    if (!startDate || installments < 1 || debtKind !== 'installment') return []
     const debt = scheduleFromStart({
+      kind: 'installment',
       totalCents: toCents(total) || 1,
       installments,
-      interval,
+      amountCents: 0,
+      cadence,
       startDate,
     })
     const dates: string[] = []
-    for (let k = 0; k < installments; k++) {
-      dates.push(dueDateForInstallment(debt, k))
-    }
+    for (let k = 0; k < installments; k++) dates.push(dueDateForInstallment(debt, k))
     return dates
-  }, [startDate, installments, interval, total])
+  }, [startDate, installments, cadence, total, debtKind])
 
-  const title = initial ? t('debt.editTitle') : t('debt.addTitle')
-
-  function onInstallmentsChange(n: number) {
-    setInstallments(Math.max(1, Math.min(240, n)))
-  }
+  const title = isRent
+    ? t('debt.rentTitle')
+    : initial
+      ? t('debt.editTitle')
+      : t('debt.addTitle')
 
   async function submit() {
-    const trimmed = name.trim()
-    const inst = Math.max(1, Math.floor(installments))
-    if (!trimmed || total <= 0 || !startDate) {
+    if (!startDate) {
       setError('validation')
       return
     }
     setError(null)
     setSaving(true)
     try {
-      await onSave({
-        name: trimmed,
-        total,
-        installments: inst,
-        remaining: inst,
-        interval,
-        nextDueDate: startDate,
-        section,
-      })
+      if (isRent) {
+        await onSave({
+          kind: 'rent',
+          amount,
+          nextDueDate: startDate,
+          cadence,
+        })
+      } else if (debtKind === 'ongoing') {
+        const trimmed = name.trim()
+        if (!trimmed || amount <= 0) {
+          setError('validation')
+          return
+        }
+        await onSave({
+          kind: 'ongoing',
+          name: trimmed,
+          amount,
+          nextDueDate: startDate,
+          cadence,
+          section,
+        })
+      } else {
+        const trimmed = name.trim()
+        const inst = Math.max(1, Math.floor(installments))
+        if (!trimmed || total <= 0) {
+          setError('validation')
+          return
+        }
+        await onSave({
+          kind: 'installment',
+          name: trimmed,
+          total,
+          installments: inst,
+          remaining: inst,
+          nextDueDate: startDate,
+          cadence,
+          section,
+        })
+      }
       onClose()
     } catch {
       setError('saveError')
@@ -207,7 +303,7 @@ export function DebtForm({ open, initial, sectionSuggestions = [], onClose, onSa
 
   const footer = (
     <div className="flex items-center justify-between gap-3">
-      {initial && onDelete ? (
+      {initial && onDelete && !isRent ? (
         <button
           type="button"
           disabled={saving}
@@ -234,38 +330,85 @@ export function DebtForm({ open, initial, sectionSuggestions = [], onClose, onSa
       </div>
 
       <div className="mt-4 space-y-4">
-        <TextInput label={t('debt.name')} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
-
-        <SectionTagPicker value={section} onChange={setSection} recent={recentSections} />
-
-        <MoneyField label={t('debt.total')} value={total} onChange={setTotal} />
-
-        <div className="flex items-center justify-between gap-3">
-          <span className="text-sm text-[#A1A1AA]">{t('debt.installmentsTotal')}</span>
-          <IntStepper
-            value={installments}
-            min={1}
-            max={240}
-            onChange={onInstallmentsChange}
-            ariaLabel={t('debt.installmentsTotal')}
+        {!isRent ? (
+          <Tabs
+            stretch
+            value={debtKind}
+            onChange={(v) => setDebtKind(v as 'installment' | 'ongoing')}
+            items={[
+              { value: 'installment', label: t('debt.kindInstallment') },
+              { value: 'ongoing', label: t('debt.kindOngoing') },
+            ]}
           />
-        </div>
+        ) : null}
+
+        {!isRent ? (
+          <TextInput label={t('debt.name')} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
+        ) : (
+          <p className="text-sm text-[#A1A1AA]">{t('debt.rentHint')}</p>
+        )}
+
+        {!isRent ? <SectionTagPicker value={section} onChange={setSection} recent={recentSections} /> : null}
+
+        {debtKind === 'installment' && !isRent ? (
+          <MoneyField label={t('debt.total')} value={total} onChange={setTotal} />
+        ) : (
+          <MoneyField label={t('debt.amountPerPayment')} value={amount} onChange={setAmount} />
+        )}
+
+        {debtKind === 'installment' && !isRent ? (
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-sm text-[#A1A1AA]">{t('debt.installmentsTotal')}</span>
+            <IntStepper
+              value={installments}
+              min={1}
+              max={240}
+              onChange={(n) => setInstallments(Math.max(1, Math.min(240, n)))}
+              ariaLabel={t('debt.installmentsTotal')}
+            />
+          </div>
+        ) : null}
 
         <DatePicker label={t('debt.startDate')} value={startDate} onChange={setStartDate} />
         <p className="-mt-2 text-xs text-[#71717A]">{t('debt.startDateHint')}</p>
 
         <div>
           <span className="mb-2 block text-sm text-[#A1A1AA]">{t('debt.repeatEvery')}</span>
-          <Tabs
-            stretch
-            value={interval}
-            onChange={(v) => setInterval(v as Debt['interval'])}
-            items={[
-              { value: 'weekly', label: t('debt.interval.weekly') },
-              { value: 'fortnightly', label: t('debt.interval.fortnightly') },
-              { value: 'monthly', label: t('debt.interval.monthly') },
-            ]}
-          />
+          {!cadenceCustom ? (
+            <Tabs
+              stretch
+              value={interval}
+              onChange={(v) => setInterval(v as Debt['interval'])}
+              items={[
+                { value: 'weekly', label: t('debt.interval.weekly') },
+                { value: 'fortnightly', label: t('debt.interval.fortnightly') },
+                { value: 'monthly', label: t('debt.interval.monthly') },
+              ]}
+            />
+          ) : null}
+          <button
+            type="button"
+            className="mt-2 text-xs text-[#C8E664] hover:underline"
+            onClick={() => setCadenceCustom((v) => !v)}
+          >
+            {cadenceCustom ? t('debt.cadenceUsePresets') : t('debt.cadenceCustomize')}
+          </button>
+          {cadenceCustom ? (
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <span className="text-sm text-[#A1A1AA]">{t('debt.cadenceEvery')}</span>
+              <IntStepper value={every} min={1} max={365} onChange={setEvery} ariaLabel={t('debt.cadenceEvery')} />
+              <select
+                value={unit}
+                onChange={(e) => setUnit(e.target.value as DebtCadence['unit'])}
+                className="rounded-lg border border-[#27272A] bg-[#09090B] px-3 py-2 text-sm text-[#F4F4F5]"
+              >
+                <option value="day">{t('debt.unit.day')}</option>
+                <option value="week">{t('debt.unit.week')}</option>
+                <option value="month">{t('debt.unit.month')}</option>
+                <option value="year">{t('debt.unit.year')}</option>
+              </select>
+            </div>
+          ) : null}
         </div>
 
         {summary ? (
@@ -276,32 +419,33 @@ export function DebtForm({ open, initial, sectionSuggestions = [], onClose, onSa
                 <dt className="text-[#71717A]">{t('debt.reviewPerInstallment')}</dt>
                 <dd className="font-medium text-[#F4F4F5]">${formatMoney(summary.perInstallmentCents / 100)}</dd>
               </div>
-              <div className="flex justify-between gap-3">
-                <dt className="text-[#71717A]">{t('debt.reviewTotalLeft')}</dt>
-                <dd className="font-semibold text-[#C8E664]">${formatMoney(summary.totalLeftCents / 100)}</dd>
-              </div>
-              <div className="flex justify-between gap-3">
-                <dt className="text-[#71717A]">{t('debt.reviewInstallmentsLeft')}</dt>
-                <dd className="text-[#F4F4F5]">{summary.installmentsLeft}</dd>
-              </div>
+              {debtKind === 'installment' && !isRent ? (
+                <>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-[#71717A]">{t('debt.reviewTotalLeft')}</dt>
+                    <dd className="font-semibold text-[#C8E664]">${formatMoney(summary.totalLeftCents / 100)}</dd>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <dt className="text-[#71717A]">{t('debt.reviewInstallmentsLeft')}</dt>
+                    <dd className="text-[#F4F4F5]">{summary.installmentsLeft}</dd>
+                  </div>
+                </>
+              ) : null}
               <div className="flex justify-between gap-3">
                 <dt className="text-[#71717A]">{t('debt.reviewNextPayment')}</dt>
                 <dd className="text-[#F4F4F5]">
                   {dateFmt.format(new Date(summary.nextPaymentDate + 'T12:00:00'))}
                 </dd>
               </div>
-              <div className="flex justify-between gap-3">
-                <dt className="text-[#71717A]">{t('debt.reviewLastPayment')}</dt>
-                <dd className="text-[#F4F4F5]">
-                  {dateFmt.format(new Date(summary.lastPaymentDate + 'T12:00:00'))}
-                </dd>
-              </div>
+              {debtKind === 'installment' && !isRent ? (
+                <div className="flex justify-between gap-3">
+                  <dt className="text-[#71717A]">{t('debt.reviewLastPayment')}</dt>
+                  <dd className="text-[#F4F4F5]">
+                    {dateFmt.format(new Date(summary.lastPaymentDate + 'T12:00:00'))}
+                  </dd>
+                </div>
+              ) : null}
             </dl>
-            {summary.alreadyPaidCount > 0 ? (
-              <p className="mt-3 text-xs text-[#71717A]">
-                {t('debt.reviewAlreadyPaid', { count: summary.alreadyPaidCount })}
-              </p>
-            ) : null}
             {schedulePreview.length > 0 ? (
               <ul className="mt-3 max-h-32 space-y-1 overflow-y-auto border-t border-[#27272A] pt-3 text-xs text-[#A1A1AA]">
                 {schedulePreview.map((iso, index) => (

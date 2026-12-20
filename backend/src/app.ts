@@ -8,6 +8,7 @@ import { jobsRouter } from './routes/jobs'
 import { periodsRouter } from './routes/periods'
 import { reportRouter } from './routes/report'
 import { debtsRouter } from './routes/debts'
+import { savingPlannerRouter } from './routes/saving_planner'
 import { savingsRouter } from './routes/savings'
 
 export function createApp(deps: AppDeps) {
@@ -43,6 +44,7 @@ export function createApp(deps: AppDeps) {
     periodsRouter(),
     reportRouter(),
     savingsRouter(),
+    savingPlannerRouter(),
     debtsRouter(),
   )
 

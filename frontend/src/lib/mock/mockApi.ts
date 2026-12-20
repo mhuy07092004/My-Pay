@@ -2,17 +2,22 @@ import {
   defaultBandsFromColumns,
   PAYG_2026_27,
   REPORT_RANGES,
+  applyCheckin,
   buildIncomeSeries,
   buildReportStats,
   addDaysIso,
   computePeriod,
+  disposableCents,
   isValidSchedule,
   periodFor,
+  recommendTiers,
+  tierAmount,
   type PeriodShift,
   type PublicHoliday,
   type RateSnapshot,
   type ReportPeriod,
   type ReportRange,
+  type SavingTierMode,
   type TaxProfile,
 } from '@my-pay/engine'
 import { ApiError } from '../api/client'
@@ -76,15 +81,30 @@ type StoredSaving = {
 type StoredDebt = {
   id: string
   name: string
-  totalCents: number
-  installments: number
-  remaining: number
+  kind: 'installment' | 'ongoing' | 'rent'
+  totalCents: number | null
+  installments: number | null
+  remaining: number | null
+  amountCents: number | null
+  every: number
+  unit: 'day' | 'week' | 'month' | 'year'
   interval: 'weekly' | 'fortnightly' | 'monthly'
   nextDueDate: string
   sectionName: string | null
   sectionColor: string | null
   paidInstallments: number[]
   createdAt: string
+}
+
+type StoredSavingPlan = {
+  payday: string
+  mode: string
+  customCents: number | null
+  leftoverCents: number | null
+  checkinOn: string | null
+  netCents: number
+  fixedCents: number
+  savingCents: number
 }
 
 type Store = {
@@ -94,6 +114,8 @@ type Store = {
   periods: StoredPeriod[]
   savings: StoredSaving[]
   debts: StoredDebt[]
+  savingState: { spendEmaCents: number; checkins: number }
+  savingPlans: StoredSavingPlan[]
 }
 
 type JobBody = {
@@ -259,6 +281,8 @@ function seed(identity: { email: string; firstName: string; lastName: string }):
     ],
     savings: [],
     debts: [],
+    savingState: { spendEmaCents: 0, checkins: 0 },
+    savingPlans: [],
   }
 }
 
@@ -605,7 +629,18 @@ function migrateStore(store: Store) {
     debt.sectionName ??= null
     debt.sectionColor ??= null
     if (!Array.isArray(debt.paidInstallments)) debt.paidInstallments = []
+    debt.kind ??= 'installment'
+    if (debt.every == null) {
+      const interval = debt.interval ?? 'fortnightly'
+      debt.every = interval === 'weekly' ? 1 : interval === 'fortnightly' ? 2 : 1
+      debt.unit = interval === 'monthly' ? 'month' : 'week'
+    }
+    if (debt.amountCents == null && debt.totalCents != null && debt.installments) {
+      debt.amountCents = Math.floor(debt.totalCents / debt.installments)
+    }
   }
+  store.savingState ??= { spendEmaCents: 0, checkins: 0 }
+  store.savingPlans ??= []
   ensureMockPrimary(store)
 }
 
@@ -632,8 +667,96 @@ function findSaving(store: Store, id: string): StoredSaving {
   return saving
 }
 
-function readDebtBody(body: unknown): Omit<StoredDebt, 'id' | 'createdAt'> {
-  if (!isRecord(body) || typeof body.name !== 'string') fail(400, 'invalid')
+function readSection(body: Record<string, unknown>) {
+  const sectionName =
+    body.sectionName === null || body.sectionName === undefined
+      ? null
+      : typeof body.sectionName === 'string'
+        ? body.sectionName.trim()
+        : fail(400, 'invalid')
+  const sectionColor =
+    body.sectionColor === null || body.sectionColor === undefined
+      ? null
+      : typeof body.sectionColor === 'string' && /^#[0-9A-Fa-f]{6}$/.test(body.sectionColor)
+        ? body.sectionColor
+        : fail(400, 'invalid')
+  if ((sectionName === null) !== (sectionColor === null)) fail(400, 'invalid')
+  if (sectionName !== null && (sectionName.length < 1 || sectionName.length > 40)) fail(400, 'invalid')
+  return { sectionName, sectionColor }
+}
+
+function readCadence(body: Record<string, unknown>) {
+  const cadence = body.cadence
+  if (isRecord(cadence) && typeof cadence.every === 'number' && typeof cadence.unit === 'string') {
+    const every = cadence.every
+    const unit = cadence.unit
+    if (!Number.isInteger(every) || every < 1 || every > 365) fail(400, 'invalid')
+    if (unit !== 'day' && unit !== 'week' && unit !== 'month' && unit !== 'year') fail(400, 'invalid')
+    return { every, unit: unit as StoredDebt['unit'] }
+  }
+  const interval = body.interval
+  if (interval === 'weekly') return { every: 1, unit: 'week' as const }
+  if (interval === 'fortnightly') return { every: 2, unit: 'week' as const }
+  if (interval === 'monthly') return { every: 1, unit: 'month' as const }
+  fail(400, 'invalid')
+}
+
+function cadenceToInterval(cadence: { every: number; unit: StoredDebt['unit'] }): StoredDebt['interval'] {
+  if (cadence.unit === 'week' && cadence.every === 1) return 'weekly'
+  if (cadence.unit === 'week' && cadence.every === 2) return 'fortnightly'
+  return 'monthly'
+}
+
+function readDebtBody(body: unknown): Omit<StoredDebt, 'id' | 'createdAt' | 'paidInstallments'> {
+  if (!isRecord(body)) fail(400, 'invalid')
+  const kind = body.kind === 'rent' || body.kind === 'ongoing' ? body.kind : 'installment'
+  if (typeof body.nextDueDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.nextDueDate)) fail(400, 'invalid')
+  const cadence = readCadence(body)
+  const interval = cadenceToInterval(cadence)
+  const { sectionName, sectionColor } = readSection(body)
+
+  if (kind === 'rent') {
+    if (typeof body.amountCents !== 'number' || body.amountCents < 0 || body.amountCents > 100_000_000) {
+      fail(400, 'invalid')
+    }
+    return {
+      kind: 'rent',
+      name: 'Rent',
+      totalCents: null,
+      installments: null,
+      remaining: null,
+      amountCents: Math.round(body.amountCents),
+      ...cadence,
+      interval,
+      nextDueDate: body.nextDueDate,
+      sectionName,
+      sectionColor,
+    }
+  }
+
+  if (kind === 'ongoing') {
+    if (typeof body.name !== 'string') fail(400, 'invalid')
+    const name = body.name.trim()
+    if (name.length < 1 || name.length > 80) fail(400, 'invalid')
+    if (typeof body.amountCents !== 'number' || body.amountCents < 1 || body.amountCents > 100_000_000) {
+      fail(400, 'invalid')
+    }
+    return {
+      kind: 'ongoing',
+      name,
+      totalCents: null,
+      installments: null,
+      remaining: null,
+      amountCents: Math.round(body.amountCents),
+      ...cadence,
+      interval,
+      nextDueDate: body.nextDueDate,
+      sectionName,
+      sectionColor,
+    }
+  }
+
+  if (typeof body.name !== 'string') fail(400, 'invalid')
   const name = body.name.trim()
   if (name.length < 1 || name.length > 80) fail(400, 'invalid')
   if (typeof body.totalCents !== 'number' || body.totalCents < 1 || body.totalCents > 100_000_000) {
@@ -655,28 +778,14 @@ function readDebtBody(body: unknown): Omit<StoredDebt, 'id' | 'createdAt'> {
   ) {
     fail(400, 'invalid')
   }
-  const interval = body.interval
-  if (interval !== 'weekly' && interval !== 'fortnightly' && interval !== 'monthly') fail(400, 'invalid')
-  if (typeof body.nextDueDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.nextDueDate)) fail(400, 'invalid')
-  const sectionName =
-    body.sectionName === null || body.sectionName === undefined
-      ? null
-      : typeof body.sectionName === 'string'
-        ? body.sectionName.trim()
-        : fail(400, 'invalid')
-  const sectionColor =
-    body.sectionColor === null || body.sectionColor === undefined
-      ? null
-      : typeof body.sectionColor === 'string' && /^#[0-9A-Fa-f]{6}$/.test(body.sectionColor)
-        ? body.sectionColor
-        : fail(400, 'invalid')
-  if ((sectionName === null) !== (sectionColor === null)) fail(400, 'invalid')
-  if (sectionName !== null && (sectionName.length < 1 || sectionName.length > 40)) fail(400, 'invalid')
   return {
+    kind: 'installment',
     name,
     totalCents: Math.round(body.totalCents),
     installments: body.installments,
     remaining: body.remaining,
+    amountCents: null,
+    ...cadence,
     interval,
     nextDueDate: body.nextDueDate,
     sectionName,
@@ -972,6 +1081,7 @@ function dispatch(
   }
   if (pathname === '/debts' && method === 'POST') {
     const body = readDebtBody(options.body)
+    if (body.kind === 'rent' && store.debts.some((d) => d.kind === 'rent')) fail(400, 'rent_exists')
     const debt: StoredDebt = {
       id: crypto.randomUUID(),
       ...body,
@@ -988,7 +1098,8 @@ function dispatch(
     if (!isRecord(options.body)) fail(400, 'invalid')
     const installment = Number(options.body.installment)
     const paid = options.body.paid
-    if (!Number.isInteger(installment) || installment < 1 || installment > debt.installments) fail(400, 'invalid')
+    const maxInst = debt.kind === 'installment' && debt.installments != null ? debt.installments : 50_000
+    if (!Number.isInteger(installment) || installment < 1 || installment > maxInst) fail(400, 'invalid')
     if (typeof paid !== 'boolean') fail(400, 'invalid')
     const set = new Set(debt.paidInstallments)
     if (paid) set.add(installment)
@@ -1002,12 +1113,99 @@ function dispatch(
     const debt = findDebt(store, debtMatch[1])
     const body = readDebtBody(options.body)
     Object.assign(debt, body)
-    debt.paidInstallments = debt.paidInstallments.filter((n) => n <= body.installments)
+    if (body.kind === 'installment' && body.installments != null) {
+      debt.paidInstallments = debt.paidInstallments.filter((n) => n <= body.installments!)
+    }
     return { debt }
   }
   if (debtMatch && method === 'DELETE') {
+    const debt = findDebt(store, debtMatch[1])
+    if (debt.kind === 'rent') fail(400, 'rent_locked')
     store.debts = store.debts.filter((item) => item.id !== debtMatch[1])
     return {}
+  }
+
+  if (pathname === '/saving-planner' && method === 'GET') {
+    const plans = [...store.savingPlans].sort((a, b) => b.payday.localeCompare(a.payday)).slice(0, 6)
+    return { state: store.savingState, plans }
+  }
+
+  const savingPlanMatch = /^\/saving-plans\/([^/]+)$/.exec(pathname)
+  if (savingPlanMatch && method === 'PUT') {
+    if (!isRecord(options.body) || typeof options.body.mode !== 'string') fail(400, 'invalid')
+    const payday = savingPlanMatch[1]
+    const mode = options.body.mode as SavingTierMode
+    const netCents = Number(options.body.netCents)
+    const fixedCents = Number(options.body.fixedCents)
+    const customCents =
+      options.body.customCents === null || options.body.customCents === undefined
+        ? null
+        : Number(options.body.customCents)
+    if (!Number.isInteger(netCents) || !Number.isInteger(fixedCents)) fail(400, 'invalid')
+    const disposable = disposableCents(netCents, fixedCents)
+    const savingCents = tierAmount(disposable, mode, store.savingState, customCents ?? undefined)
+    const plan: StoredSavingPlan = {
+      payday,
+      mode,
+      customCents: mode === 'custom' ? customCents : null,
+      leftoverCents: null,
+      checkinOn: null,
+      netCents,
+      fixedCents,
+      savingCents,
+    }
+    store.savingPlans = store.savingPlans.filter((p) => p.payday !== payday)
+    store.savingPlans.push(plan)
+    return { plan, tiers: recommendTiers(disposable, store.savingState), disposableCents: disposable }
+  }
+
+  const savingCheckinMatch = /^\/saving-plans\/([^/]+)\/checkin$/.exec(pathname)
+  if (savingCheckinMatch && method === 'PUT') {
+    if (!isRecord(options.body)) fail(400, 'invalid')
+    const payday = savingCheckinMatch[1]
+    const mode = options.body.mode as SavingTierMode
+    const leftoverCents = Number(options.body.leftoverCents)
+    const checkinOn = String(options.body.checkinOn)
+    const netCents = Number(options.body.netCents)
+    const fixedCents = Number(options.body.fixedCents)
+    const periodStart = String(options.body.periodStart)
+    const periodEnd = String(options.body.periodEnd)
+    const customCents =
+      options.body.customCents === null || options.body.customCents === undefined
+        ? null
+        : Number(options.body.customCents)
+    const disposable = disposableCents(netCents, fixedCents)
+    const savingCents = tierAmount(disposable, mode, store.savingState, customCents ?? undefined)
+    const result = applyCheckin({
+      state: store.savingState,
+      disposableCents: disposable,
+      savingCents,
+      leftoverCents,
+      periodStartIso: periodStart,
+      periodEndIso: periodEnd,
+      checkinIso: checkinOn,
+    })
+    if (!result.skipped) store.savingState = result.state
+    const plan: StoredSavingPlan = {
+      payday,
+      mode,
+      customCents: mode === 'custom' ? customCents : null,
+      leftoverCents,
+      checkinOn,
+      netCents,
+      fixedCents,
+      savingCents,
+    }
+    store.savingPlans = store.savingPlans.filter((p) => p.payday !== payday)
+    store.savingPlans.push(plan)
+    const nextState = result.skipped ? store.savingState : result.state
+    return {
+      state: nextState,
+      plan,
+      tiers: recommendTiers(disposable, nextState),
+      disposableCents: disposable,
+      skipped: result.skipped,
+    }
   }
 
   if (pathname === '/report' && method === 'GET') {

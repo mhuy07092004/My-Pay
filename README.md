@@ -211,6 +211,8 @@ Migrations live in [`supabase/migrations`](./supabase/migrations) and must be ap
 | `0007`–`0011` | Column grants, integrity, job schedules, savings and payslip hours |
 | `0012_payslip_reconciliation.sql` | Optional gross and PAYG amounts on payslips |
 | `0014_debts.sql` | Installment debts for the Debt tab |
+| `0017_debt_kinds_cadence.sql` | Debt kinds (installment, ongoing, rent) and custom cadence |
+| `0018_saving_planner.sql` | Adaptive saving planner state and per-payday plans |
 
 The API uses the user's JWT, so RLS applies to every query. Pay periods and shifts are written through the `create_period` and `save_day` functions.
 
@@ -235,6 +237,9 @@ All routes are under `/api` and require a Supabase user JWT (`Authorization: Bea
 | GET | `/report` | Aggregated report |
 | GET / POST | `/debts` | List or create installment debts |
 | PATCH / DELETE | `/debts/:id` | Update or delete a debt |
+| GET | `/saving-planner` | Saving algorithm state and recent plans |
+| PUT | `/saving-plans/:payday` | Save savings tier for a payday |
+| PUT | `/saving-plans/:payday/checkin` | Submit mid-period spending check-in |
 
 ## Deployment
 

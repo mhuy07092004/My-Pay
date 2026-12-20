@@ -78,19 +78,39 @@ export function savingFromRow(row: Row): SavingDto {
 }
 
 export type DebtInterval = 'weekly' | 'fortnightly' | 'monthly'
+export type DebtKind = 'installment' | 'ongoing' | 'rent'
+export type CadenceUnit = 'day' | 'week' | 'month' | 'year'
 
 export type DebtDto = {
   id: string
   name: string
-  totalCents: number
-  installments: number
-  remaining: number
+  kind: DebtKind
+  totalCents: number | null
+  installments: number | null
+  remaining: number | null
+  amountCents: number | null
+  every: number
+  unit: CadenceUnit
   interval: DebtInterval
   nextDueDate: string
   sectionName: string | null
   sectionColor: string | null
   paidInstallments: number[]
   createdAt: string
+}
+
+export function cadenceToLegacyInterval(cadence: { every: number; unit: CadenceUnit }): DebtInterval {
+  if (cadence.unit === 'week' && cadence.every === 1) return 'weekly'
+  if (cadence.unit === 'week' && cadence.every === 2) return 'fortnightly'
+  if (cadence.unit === 'month' && cadence.every === 1) return 'monthly'
+  return 'monthly'
+}
+
+function legacyIntervalFromRow(row: Row): DebtInterval {
+  if (row.every != null && row.unit != null) {
+    return cadenceToLegacyInterval({ every: Number(row.every), unit: row.unit as CadenceUnit })
+  }
+  return (row.due_interval ?? row.interval ?? 'fortnightly') as DebtInterval
 }
 
 function paidInstallmentsFromRow(row: Row): number[] {
@@ -100,13 +120,20 @@ function paidInstallmentsFromRow(row: Row): number[] {
 }
 
 export function debtFromRow(row: Row): DebtDto {
+  const kind = (row.kind ?? 'installment') as DebtKind
+  const every = Number(row.every ?? 1)
+  const unit = (row.unit ?? 'week') as CadenceUnit
   return {
     id: row.id,
     name: row.name,
-    totalCents: Number(row.total_cents ?? 0),
-    installments: Number(row.installments ?? 1),
-    remaining: Number(row.remaining ?? 1),
-    interval: (row.due_interval ?? row.interval) as DebtInterval,
+    kind,
+    totalCents: row.total_cents == null ? null : Number(row.total_cents),
+    installments: row.installments == null ? null : Number(row.installments),
+    remaining: row.remaining == null ? null : Number(row.remaining),
+    amountCents: row.amount_cents == null ? null : Number(row.amount_cents),
+    every,
+    unit,
+    interval: legacyIntervalFromRow(row),
     nextDueDate: String(row.next_due_date).slice(0, 10),
     sectionName: row.section_name ?? null,
     sectionColor: row.section_color ?? null,
