@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { HTML_LANG, isAppLanguage } from '../../src/i18n/config'
 import type { Debt, DebtCadence, DebtInput, DebtSection } from '../../src/lib/api'
+import { apiErrorCode, apiErrorI18nKey, type DebtFormErrorKey } from '../../src/lib/debtFormErrors'
 import { debtSummary, dueDateForInstallment, scheduleFromStart, startDateFromDebt } from '../../src/lib/debt'
 import { toCents } from '../../src/lib/rates'
 import { formatMoney, startOfDay, toIsoDate } from '../../src/lib/timesheet'
@@ -131,13 +132,15 @@ export function DebtForm({
   const [amount, setAmount] = useState(initial?.amount ?? initial?.total ?? 0)
   const [installments, setInstallments] = useState(initial?.installments ?? 4)
   const [interval, setInterval] = useState<Debt['interval']>(initial?.interval ?? 'fortnightly')
-  const [cadenceCustom, setCadenceCustom] = useState(
-    initial?.cadence &&
-      !(
-        (initial.cadence.every === 1 && initial.cadence.unit === 'week') ||
-        (initial.cadence.every === 2 && initial.cadence.unit === 'week') ||
-        (initial.cadence.every === 1 && initial.cadence.unit === 'month')
-      ),
+  const [cadenceCustom, setCadenceCustom] = useState(() =>
+    Boolean(
+      initial?.cadence &&
+        !(
+          (initial.cadence.every === 1 && initial.cadence.unit === 'week') ||
+          (initial.cadence.every === 2 && initial.cadence.unit === 'week') ||
+          (initial.cadence.every === 1 && initial.cadence.unit === 'month')
+        ),
+    ),
   )
   const [every, setEvery] = useState(initial?.cadence?.every ?? 1)
   const [unit, setUnit] = useState<DebtCadence['unit']>(initial?.cadence?.unit ?? 'week')
@@ -156,7 +159,26 @@ export function DebtForm({
   const todayIso = useMemo(() => toIsoDate(startOfDay(new Date())), [])
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const [error, setError] = useState<'validation' | 'saveError' | null>(null)
+  const [error, setError] = useState<DebtFormErrorKey | null>(null)
+  const [apiCode, setApiCode] = useState<string | null>(null)
+  const allowKindPick = !isRent && !initial
+
+  function errorLabel(): string {
+    if (!error) return ''
+    if (error === 'errorApi') {
+      const code = apiCode ?? 'internal'
+      const key = apiErrorI18nKey(code)
+      if (key === 'errorApiInvalid') return t('debt.errorApiInvalid')
+      if (key === 'errorApiRentExists') return t('debt.errorApiRentExists')
+      if (key === 'errorApiForbidden') return t('debt.errorApiForbidden')
+      return t('debt.errorApi', { code })
+    }
+    if (error === 'errorStartDate') return t('debt.errorStartDate')
+    if (error === 'errorName') return t('debt.errorName')
+    if (error === 'errorAmount') return t('debt.errorAmount')
+    if (error === 'errorTotal') return t('debt.errorTotal')
+    return t('debt.saveError')
+  }
 
   const recentSections = useMemo(
     () =>
@@ -181,7 +203,8 @@ export function DebtForm({
         amountCents: toCents(amount),
       })
     }
-    if (debtKind === 'ongoing') {
+    const previewKind = allowKindPick ? debtKind : initial?.kind === 'ongoing' ? 'ongoing' : 'installment'
+    if (previewKind === 'ongoing') {
       const amountCents = toCents(amount)
       if (amountCents <= 0 || !startDate) return null
       return debtSummary({
@@ -204,10 +227,11 @@ export function DebtForm({
       startDate,
       todayIso,
     })
-  }, [isRent, debtKind, total, amount, installments, cadence, startDate, todayIso])
+  }, [isRent, debtKind, initial?.kind, allowKindPick, total, amount, installments, cadence, startDate, todayIso])
 
   const schedulePreview = useMemo(() => {
-    if (!startDate || installments < 1 || debtKind !== 'installment') return []
+    const previewKind = allowKindPick ? debtKind : initial?.kind === 'ongoing' ? 'ongoing' : 'installment'
+    if (!startDate || installments < 1 || previewKind !== 'installment') return []
     const debt = scheduleFromStart({
       kind: 'installment',
       totalCents: toCents(total) || 1,
@@ -219,7 +243,7 @@ export function DebtForm({
     const dates: string[] = []
     for (let k = 0; k < installments; k++) dates.push(dueDateForInstallment(debt, k))
     return dates
-  }, [startDate, installments, cadence, total, debtKind])
+  }, [startDate, installments, cadence, total, debtKind, initial?.kind, allowKindPick])
 
   const title = isRent
     ? t('debt.rentTitle')
@@ -227,45 +251,78 @@ export function DebtForm({
       ? t('debt.editTitle')
       : t('debt.addTitle')
 
+  function clearError() {
+    setError(null)
+    setApiCode(null)
+  }
+
   async function submit() {
+    clearError()
+    const effectiveKind =
+      initial?.kind === 'ongoing' ? 'ongoing' : initial?.kind === 'installment' ? 'installment' : debtKind
+
     if (!startDate) {
-      setError('validation')
+      setError('errorStartDate')
       return
     }
-    setError(null)
-    setSaving(true)
-    try {
-      if (isRent) {
+
+    if (isRent) {
+      setSaving(true)
+      try {
         await onSave({
           kind: 'rent',
           amount,
           nextDueDate: startDate,
           cadence,
         })
-      } else if (debtKind === 'ongoing') {
-        const trimmed = name.trim()
-        if (!trimmed || amount <= 0) {
-          setError('validation')
-          return
-        }
+        onClose()
+      } catch (err) {
+        setApiCode(apiErrorCode(err))
+        setError('errorApi')
+      } finally {
+        setSaving(false)
+      }
+      return
+    }
+
+    if (effectiveKind === 'ongoing') {
+      const trimmed = name.trim()
+      if (!trimmed) {
+        setError('errorName')
+        return
+      }
+      if (amount <= 0) {
+        setError('errorAmount')
+        return
+      }
+    } else {
+      const trimmed = name.trim()
+      if (!trimmed) {
+        setError('errorName')
+        return
+      }
+      if (total <= 0) {
+        setError('errorTotal')
+        return
+      }
+    }
+
+    setSaving(true)
+    try {
+      if (effectiveKind === 'ongoing') {
         await onSave({
           kind: 'ongoing',
-          name: trimmed,
+          name: name.trim(),
           amount,
           nextDueDate: startDate,
           cadence,
           section,
         })
       } else {
-        const trimmed = name.trim()
         const inst = Math.max(1, Math.floor(installments))
-        if (!trimmed || total <= 0) {
-          setError('validation')
-          return
-        }
         await onSave({
           kind: 'installment',
-          name: trimmed,
+          name: name.trim(),
           total,
           installments: inst,
           remaining: inst,
@@ -275,8 +332,9 @@ export function DebtForm({
         })
       }
       onClose()
-    } catch {
-      setError('saveError')
+    } catch (err) {
+      setApiCode(apiErrorCode(err))
+      setError('errorApi')
     } finally {
       setSaving(false)
     }
@@ -289,12 +347,13 @@ export function DebtForm({
       return
     }
     setSaving(true)
-    setError(null)
+    clearError()
     try {
       await onDelete()
       onClose()
-    } catch {
-      setError('saveError')
+    } catch (err) {
+      setApiCode(apiErrorCode(err))
+      setError('errorApi')
     } finally {
       setSaving(false)
       setConfirmDelete(false)
@@ -329,12 +388,21 @@ export function DebtForm({
         <h2 className="text-lg font-semibold text-[#F4F4F5]">{title}</h2>
       </div>
 
+      {error ? (
+        <p className="mt-3 rounded-lg border border-[#EF4444]/40 bg-[#2a1212] px-3 py-2 text-sm text-[#EF4444]" role="alert">
+          {errorLabel()}
+        </p>
+      ) : null}
+
       <div className="mt-4 space-y-4">
-        {!isRent ? (
+        {allowKindPick ? (
           <Tabs
             stretch
             value={debtKind}
-            onChange={(v) => setDebtKind(v as 'installment' | 'ongoing')}
+            onChange={(v) => {
+              clearError()
+              setDebtKind(v as 'installment' | 'ongoing')
+            }}
             items={[
               { value: 'installment', label: t('debt.kindInstallment') },
               { value: 'ongoing', label: t('debt.kindOngoing') },
@@ -342,21 +410,57 @@ export function DebtForm({
           />
         ) : null}
 
+        {!isRent && !allowKindPick && initial ? (
+          <p className="text-xs font-medium uppercase tracking-wide text-[#71717A]">
+            {initial.kind === 'ongoing' ? t('debt.kindOngoing') : t('debt.kindInstallment')}
+          </p>
+        ) : null}
+
+        {!isRent && (allowKindPick ? debtKind : initial?.kind) === 'ongoing' ? (
+          <p className="rounded-lg border border-[#27272A] bg-[#121212] px-3 py-2 text-sm text-[#A1A1AA]">
+            {t('debt.ongoingHint')}
+          </p>
+        ) : null}
+
         {!isRent ? (
-          <TextInput label={t('debt.name')} value={name} onChange={(e) => setName(e.target.value)} maxLength={80} />
+          <TextInput
+            label={t('debt.name')}
+            value={name}
+            onChange={(e) => {
+              clearError()
+              setName(e.target.value)
+            }}
+            maxLength={80}
+          />
         ) : (
           <p className="text-sm text-[#A1A1AA]">{t('debt.rentHint')}</p>
         )}
 
         {!isRent ? <SectionTagPicker value={section} onChange={setSection} recent={recentSections} /> : null}
 
-        {debtKind === 'installment' && !isRent ? (
-          <MoneyField label={t('debt.total')} value={total} onChange={setTotal} />
+        {(allowKindPick ? debtKind : initial?.kind ?? 'installment') === 'installment' && !isRent ? (
+          <MoneyField
+            label={t('debt.total')}
+            value={total}
+            onChange={(v) => {
+              clearError()
+              setTotal(v)
+            }}
+          />
+        ) : !isRent ? (
+          <MoneyField
+            label={t('debt.amountPerPayment')}
+            value={amount}
+            onChange={(v) => {
+              clearError()
+              setAmount(v)
+            }}
+          />
         ) : (
           <MoneyField label={t('debt.amountPerPayment')} value={amount} onChange={setAmount} />
         )}
 
-        {debtKind === 'installment' && !isRent ? (
+        {(allowKindPick ? debtKind : initial?.kind ?? 'installment') === 'installment' && !isRent ? (
           <div className="flex items-center justify-between gap-3">
             <span className="text-sm text-[#A1A1AA]">{t('debt.installmentsTotal')}</span>
             <IntStepper
@@ -419,7 +523,7 @@ export function DebtForm({
                 <dt className="text-[#71717A]">{t('debt.reviewPerInstallment')}</dt>
                 <dd className="font-medium text-[#F4F4F5]">${formatMoney(summary.perInstallmentCents / 100)}</dd>
               </div>
-              {debtKind === 'installment' && !isRent ? (
+              {(allowKindPick ? debtKind : initial?.kind ?? 'installment') === 'installment' && !isRent ? (
                 <>
                   <div className="flex justify-between gap-3">
                     <dt className="text-[#71717A]">{t('debt.reviewTotalLeft')}</dt>
@@ -437,7 +541,7 @@ export function DebtForm({
                   {dateFmt.format(new Date(summary.nextPaymentDate + 'T12:00:00'))}
                 </dd>
               </div>
-              {debtKind === 'installment' && !isRent ? (
+              {(allowKindPick ? debtKind : initial?.kind ?? 'installment') === 'installment' && !isRent ? (
                 <div className="flex justify-between gap-3">
                   <dt className="text-[#71717A]">{t('debt.reviewLastPayment')}</dt>
                   <dd className="text-[#F4F4F5]">
@@ -460,11 +564,6 @@ export function DebtForm({
         ) : null}
       </div>
 
-      {error ? (
-        <p className="mt-3 text-sm text-[#EF4444]" role="alert">
-          {t(`debt.${error}`)}
-        </p>
-      ) : null}
     </Modal>
   )
 }

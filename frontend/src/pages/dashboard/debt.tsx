@@ -253,7 +253,10 @@ export function Debt() {
           onClose={() => setFormOpen(false)}
           onSave={async (body: DebtInput) => {
             if (editing && editing.id !== VIRTUAL_RENT_ID) await update(editing.id, body)
-            else await add(body)
+            else {
+              await add(body)
+              setOtherExpanded(true)
+            }
           }}
           onDelete={
             editing && editing.kind !== 'rent' && editing.id !== VIRTUAL_RENT_ID
