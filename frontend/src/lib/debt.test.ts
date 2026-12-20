@@ -3,6 +3,8 @@ import {
   buildDebtTable,
   debtSummary,
   dueDateForInstallment,
+  followingPayday,
+  nextPayday,
   startDateFromDebt,
   installmentCents,
   installmentNumberFromRemaining,
@@ -179,6 +181,36 @@ describe('sortDebts', () => {
   })
 })
 
+describe('pay cycle window (no double fortnightly charge)', () => {
+  const userSchedule = {
+    scheduleStart: '2026-11-10',
+    payDate: '2026-12-23',
+    payCycle: 'fortnightly' as const,
+  }
+  const todayIso = '2026-12-20'
+
+  it('upcoming payday is the next pay on or after today', () => {
+    expect(nextPayday(userSchedule, todayIso)).toBe('2026-12-23')
+    expect(followingPayday('2026-12-23', 'fortnightly')).toBe('2027-01-06')
+  })
+
+  it('charges only the instalment due on or after upcoming payday in the cycle', () => {
+    const debt = installmentRecord({
+      id: 'dj',
+      name: 'David Jones',
+      totalCents: 200_00,
+      installments: 4,
+      remaining: 4,
+      nextDueDate: '2026-12-20',
+    })
+    const upcoming = nextPayday(userSchedule, todayIso)
+    const nextPay = followingPayday(upcoming, userSchedule.payCycle)
+    const hits = occurrencesInRange(debt, upcoming, nextPay, todayIso)
+    expect(hits.map((h) => h.dueDate)).toEqual(['2027-01-03'])
+    expect(hits).toHaveLength(1)
+  })
+})
+
 describe('buildDebtTable', () => {
   it('subtracts debts from estimated net', () => {
     const table = buildDebtTable({
@@ -210,5 +242,83 @@ describe('buildDebtTable', () => {
     })
     expect(table.upcomingPayday).toBe('2026-12-14')
     expect(table.remainingCents).toBe(90_000 - 25_000)
+  })
+
+  it('does not add rent rows when rent amount is zero', () => {
+    const table = buildDebtTable({
+      jobId: 'j1',
+      schedule: fortnightlySchedule,
+      jobName: 'Fast food',
+      todayIso: '2026-12-10',
+      periods: [],
+      debts: [
+        {
+          id: 'rent-zero',
+          name: 'Rent',
+          kind: 'rent',
+          totalCents: null,
+          installments: null,
+          remaining: null,
+          amountCents: 0,
+          cadence: { every: 1, unit: 'week' },
+          interval: 'weekly',
+          nextDueDate: '2026-12-14',
+        },
+        installmentRecord({
+          id: 'd1',
+          name: 'Only bill',
+          totalCents: 10_000,
+          installments: 1,
+          remaining: 1,
+          nextDueDate: '2026-12-14',
+        }),
+      ],
+    })
+    const debtRows = table.rows.filter((r) => r.kind === 'debt')
+    expect(debtRows.some((r) => r.kind === 'debt' && r.occurrence.kind === 'rent')).toBe(false)
+    expect(debtRows).toHaveLength(1)
+    expect(debtRows[0].kind === 'debt' && debtRows[0].occurrence.name).toBe('Only bill')
+  })
+
+  it('charges a fortnightly debt once per pay cycle when payday is after an earlier due date', () => {
+    const schedule = {
+      scheduleStart: '2026-11-10',
+      payDate: '2026-12-23',
+      payCycle: 'fortnightly' as const,
+    }
+    const todayIso = '2026-12-20'
+    const debt = installmentRecord({
+      id: 'dj',
+      name: 'David Jones',
+      totalCents: 200_00,
+      installments: 4,
+      remaining: 4,
+      nextDueDate: '2026-12-20',
+    })
+    const table = buildDebtTable({
+      jobId: 'j1',
+      schedule,
+      jobName: 'Fast Food',
+      todayIso,
+      periods: [
+        {
+          id: 'p1',
+          jobId: 'j1',
+          start: '2026-12-10',
+          end: '2026-12-23',
+          paymentDate: '2026-12-23',
+          shifts: {},
+          totals: { income: 3000, tax: 500, net: 2500, minutes: 0 },
+        },
+      ],
+      debts: [debt],
+    })
+    expect(table.upcomingPayday).toBe('2026-12-23')
+    const hits = table.rows.filter((r) => r.kind === 'debt')
+    expect(hits).toHaveLength(1)
+    if (hits[0]?.kind === 'debt') {
+      expect(hits[0].occurrence.dueDate).toBe('2027-01-03')
+      expect(hits[0].occurrence.installment).toBe(2)
+    }
   })
 })

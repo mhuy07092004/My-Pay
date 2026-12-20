@@ -413,18 +413,16 @@ export function buildDebtTable(input: {
   const deduct: DebtOccurrence[] = []
   const paidInWindow: DebtOccurrence[] = []
 
-  // Anything due from today up to the following payday is paid out of this pay.
-  const windowStart = todayIso < upcomingPayday ? todayIso : upcomingPayday
-
-  // A rent of $0 (or no rent set) must not add rows.
+  // One pay cycle: [upcoming payday, following payday). Do not start at today or
+  // fortnightly debts can pick up two instalments in a 17-day span.
   if (rent.id !== VIRTUAL_RENT_ID && rent.amountCents > 0) {
-    deduct.push(...occurrencesInRange(rent, windowStart, nextPay, todayIso))
-    paidInWindow.push(...paidOccurrencesInRange(rent, windowStart, nextPay))
+    deduct.push(...occurrencesInRange(rent, upcomingPayday, nextPay, todayIso))
+    paidInWindow.push(...paidOccurrencesInRange(rent, upcomingPayday, nextPay))
   }
 
   for (const debt of nonRent) {
-    deduct.push(...occurrencesInRange(debt, windowStart, nextPay, todayIso))
-    paidInWindow.push(...paidOccurrencesInRange(debt, windowStart, nextPay))
+    deduct.push(...occurrencesInRange(debt, upcomingPayday, nextPay, todayIso))
+    paidInWindow.push(...paidOccurrencesInRange(debt, upcomingPayday, nextPay))
   }
   deduct.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.name.localeCompare(b.name))
   paidInWindow.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.name.localeCompare(b.name))
