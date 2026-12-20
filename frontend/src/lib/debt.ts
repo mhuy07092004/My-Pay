@@ -413,12 +413,26 @@ export function buildDebtTable(input: {
   const deduct: DebtOccurrence[] = []
   const paidInWindow: DebtOccurrence[] = []
 
-  // One pay cycle: [upcoming payday, following payday). Do not start at today or
-  // fortnightly debts can pick up two instalments in a 17-day span.
-  if (rent.id !== VIRTUAL_RENT_ID && rent.amountCents > 0) {
-    deduct.push(...occurrencesInRange(rent, upcomingPayday, nextPay, todayIso))
-    paidInWindow.push(...paidOccurrencesInRange(rent, upcomingPayday, nextPay))
+  const rentHits = occurrencesInRange(rent, upcomingPayday, nextPay, todayIso)
+  if (rentHits.length === 0) {
+    const nextActive = activeInstallmentIndices(rent, todayIso)[0]
+    const inst = nextActive !== undefined ? installmentNumber(rent, nextActive) : 1
+    deduct.push({
+      debtId: rent.id,
+      name: rent.name,
+      dueDate:
+        nextActive !== undefined
+          ? dueDateForInstallment(rent, nextActive)
+          : rent.nextDueDate,
+      installment: inst,
+      installments: null,
+      amountCents: 0,
+      kind: 'rent',
+    })
+  } else {
+    deduct.push(...rentHits)
   }
+  paidInWindow.push(...paidOccurrencesInRange(rent, upcomingPayday, nextPay))
 
   for (const debt of nonRent) {
     deduct.push(...occurrencesInRange(debt, upcomingPayday, nextPay, todayIso))

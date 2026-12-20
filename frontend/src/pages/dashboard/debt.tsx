@@ -3,13 +3,11 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { SavingCheckinBanner } from '../../../components/calculator/saving_checkin_banner'
-import { DebtCard } from '../../../components/debt/debt_card'
 import { DebtForm } from '../../../components/debt/debt_form'
 import { DebtTable } from '../../../components/debt/debt_table'
 import { MarkPaidDialog } from '../../../components/debt/mark_paid_dialog'
 import { Button } from '../../../components/button/button'
 import { PageHeader } from '../../../components/layout/page_header'
-import { Select } from '../../../components/select/select'
 import { LoadError } from '../../../components/skeleton/load_error'
 import { LoadingRegion, Skeleton } from '../../../components/skeleton/skeleton'
 import { usePayData } from '../../context/PayDataContext'
@@ -19,16 +17,14 @@ import type { Debt, DebtInput, SavingTierMode } from '../../lib/api'
 import {
   buildDebtTable,
   type DebtOccurrence,
-  type DebtSortMode,
-  type SortableDebt,
-  sortDebts,
+  type DebtRecord,
   VIRTUAL_RENT_ID,
 } from '../../lib/debt'
 import { useDebts, useSavingPlanner } from '../../lib/queries'
 import { toCents } from '../../lib/rates'
 import { startOfDay, toIsoDate } from '../../lib/timesheet'
 
-function toRecord(debt: Debt): SortableDebt {
+function toRecord(debt: Debt): DebtRecord {
   return {
     id: debt.id,
     name: debt.name,
@@ -48,7 +44,6 @@ function toRecord(debt: Debt): SortableDebt {
     sectionName: debt.section?.name ?? null,
     sectionColor: debt.section?.color ?? null,
     paidInstallments: debt.paidInstallments,
-    createdAt: debt.createdAt,
   }
 }
 
@@ -62,7 +57,6 @@ export function Debt() {
   const todayIso = useMemo(() => toIsoDate(startOfDay(new Date())), [])
 
   const [otherExpanded, setOtherExpanded] = useState(false)
-  const [sortMode, setSortMode] = useState<DebtSortMode>('newest')
   const [markDialog, setMarkDialog] = useState<{
     occurrence: DebtOccurrence
     undo: boolean
@@ -75,18 +69,6 @@ export function Debt() {
 
   const debtRecords = useMemo(() => debts.map(toRecord), [debts])
   const debtById = useMemo(() => new Map(debts.map((debt) => [debt.id, debt])), [debts])
-  const managedDebts = useMemo(
-    () => sortDebts(debtRecords.filter((record) => record.kind !== 'rent'), sortMode, todayIso),
-    [debtRecords, sortMode, todayIso],
-  )
-  const sortOptions: { value: DebtSortMode; label: string }[] = [
-    { value: 'newest', label: t('debt.sort.newest') },
-    { value: 'oldest', label: t('debt.sort.oldest') },
-    { value: 'remainingAsc', label: t('debt.sort.remainingAsc') },
-    { value: 'remainingDesc', label: t('debt.sort.remainingDesc') },
-    { value: 'amountDesc', label: t('debt.sort.amountDesc') },
-    { value: 'amountAsc', label: t('debt.sort.amountAsc') },
-  ]
 
   const sectionSuggestions = useMemo(
     () => debts.map((debt) => debt.section).filter((s): s is NonNullable<typeof s> => Boolean(s)),
@@ -194,21 +176,10 @@ export function Debt() {
     return fmt.format(new Date(table.upcomingPayday + 'T12:00:00'))
   }, [table, locale])
 
-  function openRent() {
-    setEditing(debts.find((d) => d.kind === 'rent') ?? null)
-    setRentEdit(true)
-    setFormOpen(true)
-  }
-
   const headerActions = (
-    <div className="flex items-center gap-2">
-      <Button type="button" size="sm" variant="ghost" onClick={openRent}>
-        {t('debt.rentLabel')}
-      </Button>
-      <Button type="button" size="sm" onClick={openAdd}>
-        {t('debt.addNew')}
-      </Button>
-    </div>
+    <Button type="button" size="sm" onClick={openAdd}>
+      {t('debt.addNew')}
+    </Button>
   )
 
   const missingPrimary = activeJobs.length > 0 && !primaryJob
@@ -257,9 +228,6 @@ export function Debt() {
                 onToggleOther={() => setOtherExpanded((v) => !v)}
                 onRequestMarkPaid={requestMarkPaid}
                 onEditDebt={openEdit}
-                onDeleteDebt={async (debt) => {
-                  await remove(debt.id)
-                }}
                 debtById={debtById}
                 disposableCents={disposable}
                 tiers={tiers}
@@ -271,37 +239,6 @@ export function Debt() {
               {table.rows[0].kind === 'upcoming' && table.rows[0].netCents === 0 ? (
                 <p className="mt-2 text-xs text-[#71717A]">{t('debt.noShiftsHint')}</p>
               ) : null}
-              <div className="mt-6 space-y-3">
-                <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-                  <h2 className="text-sm font-semibold text-[#A1A1AA]">{t('debt.yourDebts')}</h2>
-                  {managedDebts.length > 1 ? (
-                    <Select
-                      label={t('debt.sortLabel')}
-                      value={sortMode}
-                      options={sortOptions}
-                      onChange={(value) => setSortMode(value as DebtSortMode)}
-                      className="sm:min-w-[14rem]"
-                    />
-                  ) : null}
-                </div>
-                {managedDebts.length === 0 ? (
-                  <p className="text-sm text-[#71717A]">{t('debt.empty')}</p>
-                ) : (
-                  managedDebts.map((record) => {
-                    const debt = debtById.get(record.id)
-                    if (!debt) return null
-                    return (
-                      <DebtCard
-                        key={debt.id}
-                        debt={debt}
-                        todayIso={todayIso}
-                        onEdit={() => openEdit(debt)}
-                        onDelete={() => remove(debt.id)}
-                      />
-                    )
-                  })
-                )}
-              </div>
             </>
           ) : null}
         </>
@@ -316,10 +253,7 @@ export function Debt() {
           onClose={() => setFormOpen(false)}
           onSave={async (body: DebtInput) => {
             if (editing && editing.id !== VIRTUAL_RENT_ID) await update(editing.id, body)
-            else {
-              await add(body)
-              setOtherExpanded(true)
-            }
+            else await add(body)
           }}
           onDelete={
             editing && editing.kind !== 'rent' && editing.id !== VIRTUAL_RENT_ID
