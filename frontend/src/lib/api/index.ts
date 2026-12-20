@@ -230,3 +230,95 @@ export async function updateSaving(
 export async function deleteSaving(id: string): Promise<void> {
   await api(`/savings/${id}`, { method: 'DELETE' })
 }
+
+/* --------------------------------------------------------------------- debts */
+type DebtDto = {
+  id: string
+  name: string
+  totalCents: number
+  installments: number
+  remaining: number
+  interval: 'weekly' | 'fortnightly' | 'monthly'
+  nextDueDate: string
+  createdAt: string
+}
+
+export type Debt = {
+  id: string
+  name: string
+  total: number
+  installments: number
+  remaining: number
+  interval: 'weekly' | 'fortnightly' | 'monthly'
+  nextDueDate: string
+  createdAt: string
+}
+
+function debtFromDto(dto: DebtDto): Debt {
+  return {
+    id: dto.id,
+    name: dto.name,
+    total: dto.totalCents / 100,
+    installments: dto.installments,
+    remaining: dto.remaining,
+    interval: dto.interval,
+    nextDueDate: dto.nextDueDate,
+    createdAt: dto.createdAt,
+  }
+}
+
+export async function listDebts(): Promise<Debt[]> {
+  const { debts } = await api<{ debts: DebtDto[] }>('/debts')
+  return debts.map(debtFromDto)
+}
+
+export async function createDebt(body: {
+  name: string
+  total: number
+  installments: number
+  remaining: number
+  interval: 'weekly' | 'fortnightly' | 'monthly'
+  nextDueDate: string
+}): Promise<Debt> {
+  const { debt } = await api<{ debt: DebtDto }>('/debts', {
+    method: 'POST',
+    body: {
+      name: body.name,
+      totalCents: Math.round(body.total * 100),
+      installments: body.installments,
+      remaining: body.remaining,
+      interval: body.interval,
+      nextDueDate: body.nextDueDate,
+    },
+  })
+  return debtFromDto(debt)
+}
+
+export async function updateDebt(
+  id: string,
+  body: {
+    name: string
+    total: number
+    installments: number
+    remaining: number
+    interval: 'weekly' | 'fortnightly' | 'monthly'
+    nextDueDate: string
+  },
+): Promise<Debt> {
+  const { debt } = await api<{ debt: DebtDto }>(`/debts/${id}`, {
+    method: 'PATCH',
+    body: {
+      name: body.name,
+      totalCents: Math.round(body.total * 100),
+      installments: body.installments,
+      remaining: body.remaining,
+      interval: body.interval,
+      nextDueDate: body.nextDueDate,
+    },
+  })
+  return debtFromDto(debt)
+}
+
+export async function deleteDebt(id: string): Promise<void> {
+  await api(`/debts/${id}`, { method: 'DELETE' })
+}

@@ -1,0 +1,87 @@
+import { Router } from 'express'
+import { z } from 'zod'
+import { AppError, check } from '../errors'
+import { debtFromRow } from '../mappers'
+
+const idParam = z.string().uuid()
+
+const intervalSchema = z.enum(['weekly', 'fortnightly', 'monthly'])
+
+const debtInput = z
+  .object({
+    name: z.string().trim().min(1).max(80),
+    totalCents: z.number().int().min(1).max(100_000_000),
+    installments: z.number().int().min(1).max(240),
+    remaining: z.number().int().min(1).max(240),
+    interval: intervalSchema,
+    nextDueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  })
+  .refine((body) => body.remaining <= body.installments, {
+    message: 'remaining_lte_installments',
+    path: ['remaining'],
+  })
+
+export function debtsRouter(): Router {
+  const router = Router()
+
+  router.get('/debts', async (req, res) => {
+    const rows =
+      check(
+        await req
+          .db!.from('debts')
+          .select('*')
+          .order('created_at', { ascending: false }),
+      ) ?? []
+    res.json({ debts: rows.map(debtFromRow) })
+  })
+
+  router.post('/debts', async (req, res) => {
+    const body = debtInput.parse(req.body)
+    const row = check(
+      await req
+        .db!.from('debts')
+        .insert({
+          user_id: req.user!.id,
+          name: body.name,
+          total_cents: body.totalCents,
+          installments: body.installments,
+          remaining: body.remaining,
+          due_interval: body.interval,
+          next_due_date: body.nextDueDate,
+        })
+        .select('*')
+        .single(),
+    )
+    res.status(201).json({ debt: debtFromRow(row) })
+  })
+
+  router.patch('/debts/:id', async (req, res) => {
+    const id = idParam.parse(req.params.id)
+    const body = debtInput.parse(req.body)
+    const updated = check(
+      await req
+        .db!.from('debts')
+        .update({
+          name: body.name,
+          total_cents: body.totalCents,
+          installments: body.installments,
+          remaining: body.remaining,
+          due_interval: body.interval,
+          next_due_date: body.nextDueDate,
+        })
+        .eq('id', id)
+        .select('*')
+        .single(),
+    )
+    if (!updated) throw new AppError(404, 'not_found')
+    res.json({ debt: debtFromRow(updated) })
+  })
+
+  router.delete('/debts/:id', async (req, res) => {
+    const id = idParam.parse(req.params.id)
+    check(await req.db!.from('debts').delete().eq('id', id).select('id').single())
+    res.status(204).end()
+  })
+
+  return router
+}

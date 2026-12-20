@@ -1,0 +1,247 @@
+import type { PayCycle, Period } from './timesheet'
+import { addDays, diffDays, parseIsoDate, toIsoDate } from './timesheet'
+
+export type DebtInterval = 'weekly' | 'fortnightly' | 'monthly'
+
+export type DebtRecord = {
+  id: string
+  name: string
+  totalCents: number
+  installments: number
+  remaining: number
+  interval: DebtInterval
+  nextDueDate: string
+}
+
+export type JobSchedule = {
+  scheduleStart: string
+  payDate: string
+  payCycle: PayCycle
+}
+
+export type DebtOccurrence = {
+  debtId: string
+  name: string
+  dueDate: string
+  installment: number
+  installments: number
+  amountCents: number
+}
+
+export type DebtTableRow =
+  | { kind: 'upcoming'; paymentDate: string; jobName: string; netCents: number }
+  | { kind: 'debt'; occurrence: DebtOccurrence }
+  | { kind: 'remaining'; amountCents: number }
+
+export type DebtTableResult = {
+  upcomingPayday: string
+  nextPayday: string
+  rows: DebtTableRow[]
+  overdueBeforePay: DebtOccurrence[]
+  debtTotalCents: number
+  remainingCents: number
+}
+
+const CYCLE_DAYS: Record<PayCycle, number> = { weekly: 7, fortnightly: 14 }
+
+export function installmentCents(debt: Pick<DebtRecord, 'totalCents' | 'installments'>, n: number): number {
+  const { totalCents, installments } = debt
+  if (n < 1 || n > installments) return 0
+  const base = Math.floor(totalCents / installments)
+  const remainder = totalCents - base * installments
+  if (n === installments) return base + remainder
+  return base
+}
+
+function payOffset(schedule: JobSchedule): number {
+  const span = CYCLE_DAYS[schedule.payCycle]
+  const start = parseIsoDate(schedule.scheduleStart)
+  const pay = parseIsoDate(schedule.payDate)
+  return diffDays(start, pay) - (span - 1)
+}
+
+function paymentDateForPeriodIndex(schedule: JobSchedule, k: number): string {
+  const span = CYCLE_DAYS[schedule.payCycle]
+  const start = parseIsoDate(schedule.scheduleStart)
+  const periodStart = addDays(start, k * span)
+  const periodEnd = addDays(periodStart, span - 1)
+  return toIsoDate(addDays(periodEnd, payOffset(schedule)))
+}
+
+export function nextPayday(schedule: JobSchedule, todayIso: string): string {
+  const today = parseIsoDate(todayIso)
+  for (let k = 0; k < 520; k++) {
+    const pay = parseIsoDate(paymentDateForPeriodIndex(schedule, k))
+    if (pay >= today) return toIsoDate(pay)
+  }
+  return paymentDateForPeriodIndex(schedule, 519)
+}
+
+export function followingPayday(paydayIso: string, payCycle: PayCycle): string {
+  return toIsoDate(addDays(parseIsoDate(paydayIso), CYCLE_DAYS[payCycle]))
+}
+
+function addMonthsClamped(base: Date, months: number): Date {
+  const y = base.getFullYear()
+  const m = base.getMonth() + months
+  const day = base.getDate()
+  const target = new Date(y, m, 1)
+  const lastDay = new Date(target.getFullYear(), target.getMonth() + 1, 0).getDate()
+  target.setDate(Math.min(day, lastDay))
+  return target
+}
+
+export function dueDateForInstallment(debt: DebtRecord, k: number): string {
+  const anchor = parseIsoDate(debt.nextDueDate)
+  if (k === 0) return debt.nextDueDate
+  if (debt.interval === 'weekly') return toIsoDate(addDays(anchor, k * 7))
+  if (debt.interval === 'fortnightly') return toIsoDate(addDays(anchor, k * 14))
+  return toIsoDate(addMonthsClamped(anchor, k))
+}
+
+function installmentNumber(debt: DebtRecord, k: number): number {
+  return debt.installments - debt.remaining + k + 1
+}
+
+/** Remaining installments with due >= today (past dues treated as paid). */
+export function activeInstallmentIndices(debt: DebtRecord, todayIso: string): number[] {
+  const today = parseIsoDate(todayIso)
+  const out: number[] = []
+  for (let k = 0; k < debt.remaining; k++) {
+    if (parseIsoDate(dueDateForInstallment(debt, k)) >= today) out.push(k)
+  }
+  return out
+}
+
+export function occurrencesInRange(
+  debt: DebtRecord,
+  fromInclusive: string,
+  toExclusive: string,
+  todayIso: string,
+): DebtOccurrence[] {
+  const from = parseIsoDate(fromInclusive)
+  const to = parseIsoDate(toExclusive)
+  const list: DebtOccurrence[] = []
+  for (const k of activeInstallmentIndices(debt, todayIso)) {
+    const due = parseIsoDate(dueDateForInstallment(debt, k))
+    if (due < from || due >= to) continue
+    const inst = installmentNumber(debt, k)
+    list.push({
+      debtId: debt.id,
+      name: debt.name,
+      dueDate: toIsoDate(due),
+      installment: inst,
+      installments: debt.installments,
+      amountCents: installmentCents(debt, inst),
+    })
+  }
+  return list.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.name.localeCompare(b.name))
+}
+
+export function overdueBeforePayday(
+  debts: DebtRecord[],
+  paydayIso: string,
+  todayIso: string,
+): DebtOccurrence[] {
+  const payday = parseIsoDate(paydayIso)
+  const today = parseIsoDate(todayIso)
+  const list: DebtOccurrence[] = []
+  for (const debt of debts) {
+    for (const k of activeInstallmentIndices(debt, todayIso)) {
+      const due = parseIsoDate(dueDateForInstallment(debt, k))
+      if (due >= payday || due < today) continue
+      const inst = installmentNumber(debt, k)
+      list.push({
+        debtId: debt.id,
+        name: debt.name,
+        dueDate: toIsoDate(due),
+        installment: inst,
+        installments: debt.installments,
+        amountCents: installmentCents(debt, inst),
+      })
+    }
+  }
+  return list.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.name.localeCompare(b.name))
+}
+
+export function estimatedNetCents(
+  periods: Period[],
+  jobId: string,
+  paymentDate: string,
+): number {
+  const period = periods.find((p) => p.jobId === jobId && p.paymentDate === paymentDate)
+  if (!period?.totals) return 0
+  return Math.round(period.totals.net * 100)
+}
+
+export function buildDebtTable(input: {
+  jobId: string
+  schedule: JobSchedule
+  jobName: string
+  todayIso: string
+  periods: Period[]
+  debts: DebtRecord[]
+}): DebtTableResult {
+  const { jobId, schedule, jobName, todayIso, periods, debts } = input
+  const upcomingPayday = nextPayday(schedule, todayIso)
+  const nextPay = followingPayday(upcomingPayday, schedule.payCycle)
+  const netCents = estimatedNetCents(periods, jobId, upcomingPayday)
+
+  const deduct: DebtOccurrence[] = []
+  for (const debt of debts) {
+    deduct.push(...occurrencesInRange(debt, upcomingPayday, nextPay, todayIso))
+  }
+  deduct.sort((a, b) => a.dueDate.localeCompare(b.dueDate) || a.name.localeCompare(b.name))
+
+  const debtTotalCents = deduct.reduce((sum, row) => sum + row.amountCents, 0)
+  const remainingCents = netCents - debtTotalCents
+
+  const rows: DebtTableRow[] = [
+    { kind: 'upcoming', paymentDate: upcomingPayday, jobName, netCents },
+    ...deduct.map((occurrence) => ({ kind: 'debt' as const, occurrence })),
+    { kind: 'remaining', amountCents: remainingCents },
+  ]
+
+  return {
+    upcomingPayday,
+    nextPayday: nextPay,
+    rows,
+    overdueBeforePay: overdueBeforePayday(debts, upcomingPayday, todayIso),
+    debtTotalCents,
+    remainingCents,
+  }
+}
+
+const PRIMARY_JOB_KEY = 'mypay-primary-job'
+
+export function readPrimaryJobId(email: string | null): string | null {
+  if (!email || typeof localStorage === 'undefined') return null
+  try {
+    const raw = localStorage.getItem(`${PRIMARY_JOB_KEY}:${email}`)
+    return raw && raw.length > 0 ? raw : null
+  } catch {
+    return null
+  }
+}
+
+export function writePrimaryJobId(email: string, jobId: string): void {
+  try {
+    localStorage.setItem(`${PRIMARY_JOB_KEY}:${email}`, jobId)
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Installments already settled by date, plus those paid before tracking. */
+export function completedInstallmentCount(debt: DebtRecord, todayIso: string): number {
+  let skippedByDate = 0
+  const today = parseIsoDate(todayIso)
+  for (let k = 0; k < debt.remaining; k++) {
+    if (parseIsoDate(dueDateForInstallment(debt, k)) < today) skippedByDate++
+  }
+  return debt.installments - debt.remaining + skippedByDate
+}
+
+export function isDebtComplete(debt: DebtRecord, todayIso: string): boolean {
+  return activeInstallmentIndices(debt, todayIso).length === 0
+}

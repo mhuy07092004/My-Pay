@@ -76,6 +76,32 @@ export function savingFromRow(row: Row): SavingDto {
   }
 }
 
+export type DebtInterval = 'weekly' | 'fortnightly' | 'monthly'
+
+export type DebtDto = {
+  id: string
+  name: string
+  totalCents: number
+  installments: number
+  remaining: number
+  interval: DebtInterval
+  nextDueDate: string
+  createdAt: string
+}
+
+export function debtFromRow(row: Row): DebtDto {
+  return {
+    id: row.id,
+    name: row.name,
+    totalCents: Number(row.total_cents ?? 0),
+    installments: Number(row.installments ?? 1),
+    remaining: Number(row.remaining ?? 1),
+    interval: (row.due_interval ?? row.interval) as DebtInterval,
+    nextDueDate: String(row.next_due_date).slice(0, 10),
+    createdAt: row.created_at,
+  }
+}
+
 export function jobFromRow(row: Row): JobDto {
   return {
     id: row.id,

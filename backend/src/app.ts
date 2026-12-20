@@ -7,6 +7,7 @@ import { bootstrapRouter } from './routes/bootstrap'
 import { jobsRouter } from './routes/jobs'
 import { periodsRouter } from './routes/periods'
 import { reportRouter } from './routes/report'
+import { debtsRouter } from './routes/debts'
 import { savingsRouter } from './routes/savings'
 
 export function createApp(deps: AppDeps) {
@@ -35,7 +36,15 @@ export function createApp(deps: AppDeps) {
     req.db = deps.createDb(token)
     next()
   })
-  api.use(accountRouter(), bootstrapRouter(), jobsRouter(), periodsRouter(), reportRouter(), savingsRouter())
+  api.use(
+    accountRouter(),
+    bootstrapRouter(),
+    jobsRouter(),
+    periodsRouter(),
+    reportRouter(),
+    savingsRouter(),
+    debtsRouter(),
+  )
 
   app.use('/api', api)
   app.use((_req, res) => {

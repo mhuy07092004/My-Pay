@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../src/context/AuthContext'
 import { LanguageSwitchButton } from '../button/swtich_button'
 
-type NavItemKey = 'home' | 'timesheet' | 'payslip' | 'calculator' | 'reports' | 'settings'
+type NavItemKey = 'home' | 'timesheet' | 'payslip' | 'calculator' | 'debt' | 'reports' | 'settings'
 
 const iconProps = {
   width: 24,
@@ -45,6 +45,13 @@ const icons: Record<NavItemKey, React.ReactNode> = {
       <path d="M8 7h8M8 11h2M12 11h2M16 11h2M8 15h2M12 15h2M16 15h2" />
     </svg>
   ),
+  debt: (
+    <svg {...iconProps}>
+      <path d="M6 8h12v10a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V8z" />
+      <path d="M9 6h6v2H9z" />
+      <path d="M9 12h6M9 16h4" />
+    </svg>
+  ),
   reports: (
     <svg {...iconProps}>
       <path d="M6 20v-7M12 20V5M18 20v-11" />
@@ -63,6 +70,7 @@ const navItems: { key: NavItemKey; labelKey: `nav.${NavItemKey}` }[] = [
   { key: 'timesheet', labelKey: 'nav.timesheet' },
   { key: 'payslip', labelKey: 'nav.payslip' },
   { key: 'calculator', labelKey: 'nav.calculator' },
+  { key: 'debt', labelKey: 'nav.debt' },
   { key: 'reports', labelKey: 'nav.reports' },
   { key: 'settings', labelKey: 'nav.settings' },
 ]
@@ -72,6 +80,7 @@ const navPaths: Record<NavItemKey, string> = {
   timesheet: '/dashboard/timesheet',
   payslip: '/dashboard/payslip',
   calculator: '/dashboard/calculator',
+  debt: '/dashboard/debt',
   reports: '/dashboard/report',
   settings: '/dashboard/settings',
 }
@@ -228,7 +237,7 @@ function MobileTopBar() {
 function MobileTabBar() {
   const { t } = useTranslation()
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-6 border-t border-[#27272A] bg-[#09090B]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
+    <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-7 border-t border-[#27272A] bg-[#09090B]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
       {navItems.map(({ key, labelKey }) => (
         <NavLink key={key} to={navPaths[key]} end={key === 'home'} className={tabItemClassName}>
           {icons[key]}

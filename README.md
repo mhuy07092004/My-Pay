@@ -210,6 +210,7 @@ Migrations live in [`supabase/migrations`](./supabase/migrations) and must be ap
 | `0006_public_holidays.sql` | Public holidays by state (2026–2027) |
 | `0007`–`0011` | Column grants, integrity, job schedules, savings and payslip hours |
 | `0012_payslip_reconciliation.sql` | Optional gross and PAYG amounts on payslips |
+| `0014_debts.sql` | Installment debts for the Debt tab |
 
 The API uses the user's JWT, so RLS applies to every query. Pay periods and shifts are written through the `create_period` and `save_day` functions.
 
@@ -232,6 +233,8 @@ All routes are under `/api` and require a Supabase user JWT (`Authorization: Bea
 | GET / PATCH / DELETE | `/periods/:id` | Read, update or delete a period |
 | PUT | `/periods/:id/days/:date` | Save the shifts of a day |
 | GET | `/report` | Aggregated report |
+| GET / POST | `/debts` | List or create installment debts |
+| PATCH / DELETE | `/debts/:id` | Update or delete a debt |
 
 ## Deployment
 

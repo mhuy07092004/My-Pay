@@ -3,12 +3,17 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { useAuth } from '../context/AuthContext'
 import {
+  createDebt,
   createSaving,
+  deleteDebt,
   deleteSaving,
   getBootstrap,
+  listDebts,
   listSavings,
+  updateDebt,
   updateSaving,
   type BootstrapResponse,
+  type Debt,
   type PeriodPayload,
   type Profile,
   type Saving,
@@ -104,6 +109,84 @@ export function useSavings() {
 
   return {
     savings: query.data ?? [],
+    loading: query.isLoading,
+    error: query.isError,
+    add,
+    update,
+    remove,
+    retry: () => void query.refetch(),
+  }
+}
+
+export function debtsKey(email: string | null) {
+  return ['debts', email] as const
+}
+
+export function useDebts() {
+  const { user } = useAuth()
+  const email = user?.email ?? null
+  const queryClient = useQueryClient()
+  const query = useQuery({
+    queryKey: debtsKey(email),
+    queryFn: listDebts,
+    enabled: email !== null,
+  })
+
+  const patch = useCallback(
+    (next: Debt[]) => {
+      if (!email) return
+      queryClient.setQueryData<Debt[]>(debtsKey(email), next)
+    },
+    [email, queryClient],
+  )
+
+  const add = useCallback(
+    async (body: {
+      name: string
+      total: number
+      installments: number
+      remaining: number
+      interval: Debt['interval']
+      nextDueDate: string
+    }) => {
+      const debt = await createDebt(body)
+      patch([debt, ...(queryClient.getQueryData<Debt[]>(debtsKey(email)) ?? [])])
+      return debt
+    },
+    [email, patch, queryClient],
+  )
+
+  const update = useCallback(
+    async (
+      id: string,
+      body: {
+        name: string
+        total: number
+        installments: number
+        remaining: number
+        interval: Debt['interval']
+        nextDueDate: string
+      },
+    ) => {
+      const debt = await updateDebt(id, body)
+      const prev = queryClient.getQueryData<Debt[]>(debtsKey(email)) ?? []
+      patch(prev.map((item) => (item.id === id ? debt : item)))
+      return debt
+    },
+    [email, patch, queryClient],
+  )
+
+  const remove = useCallback(
+    async (id: string) => {
+      await deleteDebt(id)
+      const prev = queryClient.getQueryData<Debt[]>(debtsKey(email)) ?? []
+      patch(prev.filter((item) => item.id !== id))
+    },
+    [email, patch, queryClient],
+  )
+
+  return {
+    debts: query.data ?? [],
     loading: query.isLoading,
     error: query.isError,
     add,

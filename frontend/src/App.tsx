@@ -13,6 +13,7 @@ import { DashboardLayout } from './pages/dashboard/DashboardLayout'
 import { Report } from './pages/dashboard/report'
 import { Settings } from './pages/dashboard/settings'
 import { Calculator } from './pages/dashboard/calculator'
+import { Debt } from './pages/dashboard/debt'
 import { Payslip } from './pages/dashboard/payslip'
 import { Timesheet } from './pages/dashboard/timesheet'
 
@@ -80,6 +81,7 @@ function App() {
           <Route path="payslip" element={<Payslip />} />
           <Route path="history" element={<Navigate to="/dashboard/payslip" replace />} />
           <Route path="calculator" element={<Calculator />} />
+          <Route path="debt" element={<Debt />} />
           <Route path="timesheet/newshifts" element={<Navigate to="/dashboard/timesheet" replace />} />
           <Route path="timesheet/:periodId" element={<PeriodLink />} />
           <Route path="report" element={<Report />} />

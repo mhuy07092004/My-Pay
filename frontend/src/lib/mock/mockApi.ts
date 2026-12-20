@@ -73,12 +73,24 @@ type StoredSaving = {
   createdAt: string
 }
 
+type StoredDebt = {
+  id: string
+  name: string
+  totalCents: number
+  installments: number
+  remaining: number
+  interval: 'weekly' | 'fortnightly' | 'monthly'
+  nextDueDate: string
+  createdAt: string
+}
+
 type Store = {
   profile: Profile
   tax: TaxProfileDto
   jobs: JobDto[]
   periods: StoredPeriod[]
   savings: StoredSaving[]
+  debts: StoredDebt[]
 }
 
 type JobBody = {
@@ -242,6 +254,7 @@ function seed(identity: { email: string; firstName: string; lastName: string }):
       },
     ],
     savings: [],
+    debts: [],
   }
 }
 
@@ -255,6 +268,7 @@ function loadStore(identity: { email: string; firstName: string; lastName: strin
     stored.profile.email = identity.email
     migrateStore(stored)
     if (!Array.isArray(stored.savings)) stored.savings = []
+    if (!Array.isArray(stored.debts)) stored.debts = []
     return stored
   }
   return seed(identity)
@@ -581,6 +595,7 @@ function migrateStore(store: Store) {
   }
   store.periods = next
   if (!Array.isArray(store.savings)) store.savings = []
+  if (!Array.isArray(store.debts)) store.debts = []
 }
 
 function readSavingBody(body: unknown): { name: string; priceCents: number; note?: string } {
@@ -604,6 +619,55 @@ function findSaving(store: Store, id: string): StoredSaving {
   const saving = store.savings.find((item) => item.id === id)
   if (!saving) fail(404, 'not_found')
   return saving
+}
+
+function readDebtBody(body: unknown): {
+  name: string
+  totalCents: number
+  installments: number
+  remaining: number
+  interval: 'weekly' | 'fortnightly' | 'monthly'
+  nextDueDate: string
+} {
+  if (!isRecord(body) || typeof body.name !== 'string') fail(400, 'invalid')
+  const name = body.name.trim()
+  if (name.length < 1 || name.length > 80) fail(400, 'invalid')
+  if (typeof body.totalCents !== 'number' || body.totalCents < 1 || body.totalCents > 100_000_000) {
+    fail(400, 'invalid')
+  }
+  if (
+    typeof body.installments !== 'number' ||
+    !Number.isInteger(body.installments) ||
+    body.installments < 1 ||
+    body.installments > 240
+  ) {
+    fail(400, 'invalid')
+  }
+  if (
+    typeof body.remaining !== 'number' ||
+    !Number.isInteger(body.remaining) ||
+    body.remaining < 1 ||
+    body.remaining > body.installments
+  ) {
+    fail(400, 'invalid')
+  }
+  const interval = body.interval
+  if (interval !== 'weekly' && interval !== 'fortnightly' && interval !== 'monthly') fail(400, 'invalid')
+  if (typeof body.nextDueDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(body.nextDueDate)) fail(400, 'invalid')
+  return {
+    name,
+    totalCents: Math.round(body.totalCents),
+    installments: body.installments,
+    remaining: body.remaining,
+    interval,
+    nextDueDate: body.nextDueDate,
+  }
+}
+
+function findDebt(store: Store, id: string): StoredDebt {
+  const debt = store.debts.find((item) => item.id === id)
+  if (!debt) fail(404, 'not_found')
+  return debt
 }
 
 function findPeriod(store: Store, id: string): StoredPeriod {
@@ -846,6 +910,33 @@ function dispatch(
   }
   if (savingMatch && method === 'DELETE') {
     store.savings = store.savings.filter((item) => item.id !== savingMatch[1])
+    return {}
+  }
+
+  if (pathname === '/debts' && method === 'GET') {
+    const debts = [...store.debts].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+    return { debts }
+  }
+  if (pathname === '/debts' && method === 'POST') {
+    const body = readDebtBody(options.body)
+    const debt: StoredDebt = {
+      id: crypto.randomUUID(),
+      ...body,
+      createdAt: new Date().toISOString(),
+    }
+    store.debts.unshift(debt)
+    return { debt }
+  }
+
+  const debtMatch = /^\/debts\/([^/]+)$/.exec(pathname)
+  if (debtMatch && method === 'PATCH') {
+    const debt = findDebt(store, debtMatch[1])
+    const body = readDebtBody(options.body)
+    Object.assign(debt, body)
+    return { debt }
+  }
+  if (debtMatch && method === 'DELETE') {
+    store.debts = store.debts.filter((item) => item.id !== debtMatch[1])
     return {}
   }
 

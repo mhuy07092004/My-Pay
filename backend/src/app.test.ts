@@ -416,3 +416,51 @@ describe('savings validation', () => {
     expect(res.status).toBe(400)
   })
 })
+
+describe('debts', () => {
+  it('lists debts mapped from rows', async () => {
+    const { app } = makeApp({
+      debts: [
+        {
+          id: 'd1',
+          name: 'Laptop',
+          total_cents: 200_000,
+          installments: 4,
+          remaining: 2,
+          due_interval: 'fortnightly',
+          next_due_date: '2026-12-20',
+          created_at: '2026-11-01T00:00:00.000Z',
+        },
+      ],
+    })
+    const res = await request(app).get('/api/debts').set(auth)
+    expect(res.status).toBe(200)
+    expect(res.body.debts[0]).toMatchObject({
+      id: 'd1',
+      name: 'Laptop',
+      totalCents: 200_000,
+      installments: 4,
+      remaining: 2,
+      interval: 'fortnightly',
+      nextDueDate: '2026-12-20',
+    })
+  })
+})
+
+describe('debts validation', () => {
+  it('400 on a malformed debt body', async () => {
+    const { app } = makeApp({ debts: [] })
+    const res = await request(app)
+      .post('/api/debts')
+      .set(auth)
+      .send({
+        name: '',
+        totalCents: 0,
+        installments: 4,
+        remaining: 5,
+        interval: 'fortnightly',
+        nextDueDate: 'bad',
+      })
+    expect(res.status).toBe(400)
+  })
+})
