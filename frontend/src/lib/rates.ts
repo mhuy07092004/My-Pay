@@ -1,6 +1,7 @@
 import {
   bandTimeLabel,
   defaultBandsFromColumns,
+  minuteInBandWindow,
   type RateBand,
   type RateSnapshot,
 } from '@my-pay/engine'
@@ -215,4 +216,88 @@ export function jobBodyFromRate(rate: Omit<SavedRate, 'id'>) {
 export function bandLabel(band: Pick<RateBandForm, 'name' | 'startMinute' | 'endMinute'>): string {
   const window = bandTimeLabel(band as RateBand)
   return window ? `${band.name} (${window})` : band.name
+}
+
+export type BandOverlapConflict = {
+  otherBandId: string
+  otherBandName: string
+  days: number[]
+}
+
+export type BandOverlapIndex = Map<string, BandOverlapConflict[]>
+
+const DAY_MINUTES = 1440
+
+function bandWindowsOverlap(
+  a: Pick<RateBandForm, 'startMinute' | 'endMinute'>,
+  b: Pick<RateBandForm, 'startMinute' | 'endMinute'>,
+): boolean {
+  for (let minute = 0; minute < DAY_MINUTES; minute++) {
+    if (
+      minuteInBandWindow(a.startMinute, a.endMinute, minute) &&
+      minuteInBandWindow(b.startMinute, b.endMinute, minute)
+    ) {
+      return true
+    }
+  }
+  return false
+}
+
+function pushOverlap(
+  index: BandOverlapIndex,
+  bandId: string,
+  conflict: BandOverlapConflict,
+): void {
+  const list = index.get(bandId) ?? []
+  const existing = list.find((item) => item.otherBandId === conflict.otherBandId)
+  if (existing) {
+    const merged = [...new Set([...existing.days, ...conflict.days])].sort((x, y) => x - y)
+    existing.days = merged
+    return
+  }
+  list.push(conflict)
+  index.set(bandId, list)
+}
+
+/** Overlapping time windows on a shared weekday (same rules as pay engine). */
+export function findBandOverlaps(bands: RateBandForm[]): BandOverlapIndex {
+  const index: BandOverlapIndex = new Map()
+
+  for (let i = 0; i < bands.length; i++) {
+    for (let j = i + 1; j < bands.length; j++) {
+      const left = bands[i]
+      const right = bands[j]
+      if (!left.days.length || !right.days.length) continue
+
+      const sharedDays = left.days.filter((dow) => right.days.includes(dow))
+      if (!sharedDays.length || !bandWindowsOverlap(left, right)) continue
+
+      pushOverlap(index, left.id, {
+        otherBandId: right.id,
+        otherBandName: right.name,
+        days: sharedDays,
+      })
+      pushOverlap(index, right.id, {
+        otherBandId: left.id,
+        otherBandName: left.name,
+        days: sharedDays,
+      })
+    }
+  }
+
+  return index
+}
+
+export function hasBandOverlaps(bands: RateBandForm[]): boolean {
+  return findBandOverlaps(bands).size > 0
+}
+
+/** Weekdays where this band overlaps another (for chip highlighting). */
+export function overlappingDaysForBand(bandId: string, index: BandOverlapIndex): Set<number> {
+  const conflicts = index.get(bandId) ?? []
+  const days = new Set<number>()
+  for (const conflict of conflicts) {
+    for (const dow of conflict.days) days.add(dow)
+  }
+  return days
 }

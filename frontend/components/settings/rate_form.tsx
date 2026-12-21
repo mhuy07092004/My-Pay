@@ -1,5 +1,5 @@
 import { addDaysIso, cycleLength, isValidSchedule, periodFor } from '@my-pay/engine'
-import { useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { DatePicker } from '../date_picker/date_picker'
 import { usePayData } from '../../src/context/PayDataContext'
@@ -9,8 +9,11 @@ import { getAwardRate } from '../../src/lib/api'
 import {
   CUSTOM_ID,
   EMPTY_PAY,
+  findBandOverlaps,
+  hasBandOverlaps,
   LEVEL_OPTIONS,
   newBandId,
+  overlappingDaysForBand,
   PRESET_ID,
   STATUS_OPTIONS,
   type PayRates,
@@ -139,6 +142,8 @@ export function RateForm({ initial, onConfirm, onCancel }: RateFormProps) {
   }
 
   const name = customName.trim() || (isCustom ? '' : t('settings.rates.fastFood'))
+  const bandOverlaps = useMemo(() => findBandOverlaps(pay.bands), [pay.bands])
+  const bandsOk = !hasBandOverlaps(pay.bands)
   const schedule = { payCycle, startDate: scheduleStart, payDate }
   const scheduleOk = Boolean(scheduleStart && payDate && isValidSchedule(schedule))
   const preview = scheduleOk ? periodFor(schedule, scheduleStart) : null
@@ -152,12 +157,13 @@ export function RateForm({ initial, onConfirm, onCancel }: RateFormProps) {
   const otherClaim = rates.some(
     (rate) => rate.id !== initial?.id && !rate.archived && rate.claimsTaxFreeThreshold,
   )
-  const canConfirm = (isCustom ? name !== '' : Boolean(status && level && age)) && scheduleOk
+  const canConfirm =
+    (isCustom ? name !== '' : Boolean(status && level && age)) && scheduleOk && bandsOk
 
   const pick = [{ value: '', label: t('settings.rates.select') }]
 
   async function handleConfirm() {
-    if (busy.current) return
+    if (busy.current || !bandsOk) return
     busy.current = true
     setSaving(true)
     setFailed(false)
@@ -259,10 +265,18 @@ export function RateForm({ initial, onConfirm, onCancel }: RateFormProps) {
       </div>
 
       <ul className="mt-4 space-y-4">
-        {pay.bands.map((band) => (
+        {pay.bands.map((band) => {
+          const overlapDays = overlappingDaysForBand(band.id, bandOverlaps)
+          const bandHasOverlap = overlapDays.size > 0
+          const conflicts = bandOverlaps.get(band.id) ?? []
+          return (
           <li
             key={band.id}
-            className="rounded-lg border border-[#27272A] bg-[#18181B] p-4"
+            className={
+              bandHasOverlap
+                ? 'rounded-lg border border-[#EF4444] bg-[#18181B] p-4 ring-1 ring-[#EF4444]/40'
+                : 'rounded-lg border border-[#27272A] bg-[#18181B] p-4'
+            }
           >
             <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
               <TextInput
@@ -277,6 +291,7 @@ export function RateForm({ initial, onConfirm, onCancel }: RateFormProps) {
             <div className="mt-3 flex flex-wrap gap-2">
               {DAY_LABELS.map((label, dow) => {
                 const on = band.days.includes(dow)
+                const dayOverlap = on && overlapDays.has(dow)
                 return (
                   <button
                     key={label}
@@ -288,9 +303,11 @@ export function RateForm({ initial, onConfirm, onCancel }: RateFormProps) {
                       updateBand(band.id, { days })
                     }}
                     className={
-                      on
-                        ? 'rounded-full bg-[#2A3018] px-2.5 py-1 text-xs font-semibold text-[#C8E664]'
-                        : 'rounded-full border border-[#27272A] px-2.5 py-1 text-xs text-[#71717A]'
+                      dayOverlap
+                        ? 'rounded-full bg-[#450A0A] px-2.5 py-1 text-xs font-semibold text-[#FCA5A5] ring-1 ring-[#EF4444]'
+                        : on
+                          ? 'rounded-full bg-[#2A3018] px-2.5 py-1 text-xs font-semibold text-[#C8E664]'
+                          : 'rounded-full border border-[#27272A] px-2.5 py-1 text-xs text-[#71717A]'
                     }
                   >
                     {t(`settings.rates.day.${label}`)}
@@ -315,8 +332,22 @@ export function RateForm({ initial, onConfirm, onCancel }: RateFormProps) {
                 onChange={(v) => updateBand(band.id, { rate: v })}
               />
             </div>
+            {conflicts.length > 0 ? (
+              <ul className="mt-3 space-y-1" role="alert">
+                {conflicts.map((conflict) => (
+                  <li key={conflict.otherBandId} className="text-xs text-[#EF4444]">
+                    {t('settings.rates.bandOverlapWith', {
+                      days: conflict.days
+                        .map((dow) => t(`settings.rates.day.${DAY_LABELS[dow]}`))
+                        .join(', '),
+                      name: conflict.otherBandName,
+                    })}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
           </li>
-        ))}
+        )})}
       </ul>
       <Button variant="white" className="mt-3" onClick={addBand}>
         + {t('settings.rates.bandAdd')}
