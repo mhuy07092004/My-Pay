@@ -5,7 +5,6 @@ import { HTML_LANG, isAppLanguage } from '../../src/i18n/config'
 import type { Debt } from '../../src/lib/api'
 import type { SavingPlan, SavingTier, SavingTierMode } from '../../src/lib/api'
 import type { DebtDetail, DebtOccurrence, DebtTableResult } from '../../src/lib/debt'
-import { VIRTUAL_RENT_ID } from '../../src/lib/debt'
 import { formatMoney } from '../../src/lib/timesheet'
 import { Button } from '../button/button'
 import { DebtProgress } from './debt_progress'
@@ -306,10 +305,7 @@ export function DebtTable({
             if (row.kind === 'debt') {
               const { occurrence, detail } = row
               const key = rowKey(occurrence)
-              const debt =
-                occurrence.debtId === VIRTUAL_RENT_ID
-                  ? null
-                  : debtById.get(occurrence.debtId)
+              const debt = debtById.get(occurrence.debtId)
               return (
                 <DebtRow
                   key={key}
@@ -323,7 +319,7 @@ export function DebtTable({
                     if (debt) onEditDebt(debt)
                     else if (occurrence.kind === 'rent') {
                       onEditDebt({
-                        id: VIRTUAL_RENT_ID,
+                        id: table.rent.id,
                         name: 'Rent',
                         kind: 'rent',
                         total: null,

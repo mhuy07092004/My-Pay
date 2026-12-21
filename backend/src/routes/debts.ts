@@ -1,4 +1,4 @@
-import { Router } from 'express'
+import { Router, type Request } from 'express'
 import { z } from 'zod'
 import { AppError, check } from '../errors'
 import { cadenceToLegacyInterval, debtFromRow, type DebtDto } from '../mappers'
@@ -90,6 +90,54 @@ const rentInput = z
 
 const debtInput = z.union([installmentInput, ongoingInput, rentInput])
 
+const rentPatchInput = z
+  .object({
+    kind: z.literal('rent'),
+    amountCents: z.number().int().min(0).max(100_000_000),
+    nextDueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+    cadence: cadenceSchema,
+  })
+  .strict()
+
+const RESERVED_DEBT_NAME = 'rent'
+
+function isReservedDebtName(name: string): boolean {
+  return name.trim().toLowerCase() === RESERVED_DEBT_NAME
+}
+
+function defaultRentRow(userId: string, todayIso: string) {
+  return {
+    user_id: userId,
+    kind: 'rent' as const,
+    name: 'Rent',
+    amount_cents: 0,
+    every: 1,
+    unit: 'week' as const,
+    due_interval: 'weekly' as const,
+    next_due_date: todayIso,
+    paid_installments: [] as number[],
+    total_cents: null,
+    installments: null,
+    remaining: null,
+    section_name: null,
+    section_color: null,
+  }
+}
+
+async function ensureDefaultRent(req: Request, todayIso: string): Promise<void> {
+  const existing = check(
+    await req.db!.from('debts').select('id').eq('kind', 'rent').maybeSingle(),
+  )
+  if (existing) return
+  check(
+    await req
+      .db!.from('debts')
+      .insert(defaultRentRow(req.user!.id, todayIso))
+      .select('id')
+      .maybeSingle(),
+  )
+}
+
 function rowFromBody(body: z.infer<typeof debtInput>) {
   const cadence =
     body.kind === 'installment'
@@ -150,6 +198,8 @@ export function debtsRouter(): Router {
   const router = Router()
 
   router.get('/debts', async (req, res) => {
+    const todayIso = new Date().toISOString().slice(0, 10)
+    await ensureDefaultRent(req, todayIso)
     const rows =
       check(
         await req
@@ -162,12 +212,8 @@ export function debtsRouter(): Router {
 
   router.post('/debts', async (req, res) => {
     const body = debtInput.parse(req.body)
-    if (body.kind === 'rent') {
-      const existing = check(
-        await req.db!.from('debts').select('id').eq('kind', 'rent').maybeSingle(),
-      )
-      if (existing) throw new AppError(400, 'rent_exists')
-    }
+    if (body.kind === 'rent') throw new AppError(400, 'invalid_request')
+    if ('name' in body && isReservedDebtName(body.name)) throw new AppError(400, 'invalid_request')
     const row = check(
       await req
         .db!.from('debts')
@@ -184,14 +230,46 @@ export function debtsRouter(): Router {
 
   router.patch('/debts/:id', async (req, res) => {
     const id = idParam.parse(req.params.id)
-    const body = debtInput.parse(req.body)
     const existingRow = check(
       await req.db!.from('debts').select('*').eq('id', id).maybeSingle(),
     )
     if (!existingRow) throw new AppError(404, 'not_found')
     const existing = debtFromRow(existingRow)
-    if (existing.kind === 'rent' && body.kind !== 'rent') throw new AppError(400, 'invalid_request')
-    if (existing.kind !== 'rent' && body.kind === 'rent') throw new AppError(400, 'invalid_request')
+
+    if (existing.kind === 'rent') {
+      const body = rentPatchInput.parse(req.body)
+      const cadence = body.cadence
+      const paid = cadenceChanged(existing, body) ? [] : existing.paidInstallments
+      const updated = check(
+        await req
+          .db!.from('debts')
+          .update({
+            paid_installments: paid,
+            kind: 'rent',
+            name: 'Rent',
+            amount_cents: body.amountCents,
+            every: cadence.every,
+            unit: cadence.unit,
+            due_interval: cadenceToLegacyInterval(cadence),
+            next_due_date: body.nextDueDate,
+            total_cents: null,
+            installments: null,
+            remaining: null,
+            section_name: null,
+            section_color: null,
+          })
+          .eq('id', id)
+          .select('*')
+          .single(),
+      )
+      if (!updated) throw new AppError(404, 'not_found')
+      res.json({ debt: debtFromRow(updated) })
+      return
+    }
+
+    const body = debtInput.parse(req.body)
+    if (body.kind === 'rent') throw new AppError(400, 'invalid_request')
+    if ('name' in body && isReservedDebtName(body.name)) throw new AppError(400, 'invalid_request')
 
     let paid = existing.paidInstallments
     if (existing.kind === 'installment' && body.kind === 'installment') {

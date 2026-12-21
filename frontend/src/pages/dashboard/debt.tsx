@@ -14,12 +14,7 @@ import { usePayData } from '../../context/PayDataContext'
 import { useTimesheet } from '../../context/TimesheetContext'
 import { HTML_LANG, isAppLanguage } from '../../i18n/config'
 import type { Debt, DebtInput, SavingTierMode } from '../../lib/api'
-import {
-  buildDebtTable,
-  type DebtOccurrence,
-  type DebtRecord,
-  VIRTUAL_RENT_ID,
-} from '../../lib/debt'
+import { buildDebtTable, type DebtOccurrence, type DebtRecord } from '../../lib/debt'
 import { useDebts, useSavingPlanner } from '../../lib/queries'
 import { toCents } from '../../lib/rates'
 import { startOfDay, toIsoDate } from '../../lib/timesheet'
@@ -128,9 +123,9 @@ export function Debt() {
   }
 
   function openEdit(debt: Debt) {
-    if (debt.id === VIRTUAL_RENT_ID || debt.kind === 'rent') {
+    if (debt.kind === 'rent') {
       setRentEdit(true)
-      setEditing(debts.find((d) => d.kind === 'rent') ?? debt)
+      setEditing(debt)
     } else {
       setRentEdit(false)
       setEditing(debt)
@@ -139,7 +134,7 @@ export function Debt() {
   }
 
   function requestMarkPaid(occurrence: DebtOccurrence, paid: boolean) {
-    if (occurrence.debtId === VIRTUAL_RENT_ID) return
+    if (occurrence.kind === 'rent' && occurrence.amountCents <= 0) return
     if (paid) setMarkDialog({ occurrence, undo: false })
     else setMarkDialog({ occurrence, undo: true })
   }
@@ -252,13 +247,11 @@ export function Debt() {
           sectionSuggestions={sectionSuggestions}
           onClose={() => setFormOpen(false)}
           onSave={async (body: DebtInput) => {
-            if (editing && editing.id !== VIRTUAL_RENT_ID) await update(editing.id, body)
+            if (editing?.kind === 'rent' || editing) await update(editing!.id, body)
             else await add(body)
           }}
           onDelete={
-            editing && editing.kind !== 'rent' && editing.id !== VIRTUAL_RENT_ID
-              ? async () => remove(editing.id)
-              : undefined
+            editing && editing.kind !== 'rent' ? async () => remove(editing.id) : undefined
           }
         />
       ) : null}

@@ -738,6 +738,7 @@ function readDebtBody(body: unknown): Omit<StoredDebt, 'id' | 'createdAt' | 'pai
     if (typeof body.name !== 'string') fail(400, 'invalid')
     const name = body.name.trim()
     if (name.length < 1 || name.length > 80) fail(400, 'invalid')
+    if (name.toLowerCase() === 'rent') fail(400, 'invalid')
     if (typeof body.amountCents !== 'number' || body.amountCents < 1 || body.amountCents > 100_000_000) {
       fail(400, 'invalid')
     }
@@ -759,6 +760,7 @@ function readDebtBody(body: unknown): Omit<StoredDebt, 'id' | 'createdAt' | 'pai
   if (typeof body.name !== 'string') fail(400, 'invalid')
   const name = body.name.trim()
   if (name.length < 1 || name.length > 80) fail(400, 'invalid')
+  if (name.toLowerCase() === 'rent') fail(400, 'invalid')
   if (typeof body.totalCents !== 'number' || body.totalCents < 1 || body.totalCents > 100_000_000) {
     fail(400, 'invalid')
   }
@@ -791,6 +793,33 @@ function readDebtBody(body: unknown): Omit<StoredDebt, 'id' | 'createdAt' | 'pai
     sectionName,
     sectionColor,
   }
+}
+
+function todayIsoLocal() {
+  return new Date().toISOString().slice(0, 10)
+}
+
+function ensureDefaultRent(store: Store) {
+  if (!Array.isArray(store.debts)) store.debts = []
+  if (store.debts.some((d) => d.kind === 'rent')) return
+  const today = todayIsoLocal()
+  store.debts.push({
+    id: crypto.randomUUID(),
+    kind: 'rent',
+    name: 'Rent',
+    totalCents: null,
+    installments: null,
+    remaining: null,
+    amountCents: 0,
+    every: 1,
+    unit: 'week',
+    interval: 'weekly',
+    nextDueDate: today,
+    sectionName: null,
+    sectionColor: null,
+    paidInstallments: [],
+    createdAt: new Date().toISOString(),
+  })
 }
 
 function ensureMockPrimary(store: Store) {
@@ -1076,12 +1105,13 @@ function dispatch(
   }
 
   if (pathname === '/debts' && method === 'GET') {
+    ensureDefaultRent(store)
     const debts = [...store.debts].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
     return { debts }
   }
   if (pathname === '/debts' && method === 'POST') {
+    if (isRecord(options.body) && options.body.kind === 'rent') fail(400, 'invalid')
     const body = readDebtBody(options.body)
-    if (body.kind === 'rent' && store.debts.some((d) => d.kind === 'rent')) fail(400, 'rent_exists')
     const debt: StoredDebt = {
       id: crypto.randomUUID(),
       ...body,
@@ -1111,7 +1141,26 @@ function dispatch(
   const debtMatch = /^\/debts\/([^/]+)$/.exec(pathname)
   if (debtMatch && method === 'PATCH') {
     const debt = findDebt(store, debtMatch[1])
+    if (debt.kind === 'rent') {
+      if (!isRecord(options.body) || options.body.kind !== 'rent') fail(400, 'invalid')
+      const patch = readDebtBody(options.body)
+      if (patch.kind !== 'rent') fail(400, 'invalid')
+      debt.kind = 'rent'
+      debt.name = 'Rent'
+      debt.amountCents = patch.amountCents
+      debt.every = patch.every
+      debt.unit = patch.unit
+      debt.interval = patch.interval
+      debt.nextDueDate = patch.nextDueDate
+      debt.totalCents = null
+      debt.installments = null
+      debt.remaining = null
+      debt.sectionName = null
+      debt.sectionColor = null
+      return { debt }
+    }
     const body = readDebtBody(options.body)
+    if (body.kind === 'rent') fail(400, 'invalid')
     Object.assign(debt, body)
     if (body.kind === 'installment' && body.installments != null) {
       debt.paidInstallments = debt.paidInstallments.filter((n) => n <= body.installments!)

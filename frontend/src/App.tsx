@@ -17,9 +17,17 @@ import { Debt } from './pages/dashboard/debt'
 import { Payslip } from './pages/dashboard/payslip'
 import { Timesheet } from './pages/dashboard/timesheet'
 
+function AuthLoading() {
+  return (
+    <div className="flex min-h-svh items-center justify-center bg-[#09090B] text-sm text-[#A1A1AA]">
+      Loading…
+    </div>
+  )
+}
+
 function RequireAuth({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth()
-  if (loading) return null
+  if (loading) return <AuthLoading />
   if (!user) {
     return <Navigate to="/login" replace />
   }
@@ -28,7 +36,7 @@ function RequireAuth({ children }: { children: ReactNode }) {
 
 function RedirectIfAuthenticated({ children }: { children: ReactNode }) {
   const { user, loading } = useAuth()
-  if (loading) return null
+  if (loading) return <AuthLoading />
   if (user) {
     return <Navigate to="/dashboard" replace />
   }

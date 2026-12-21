@@ -11,7 +11,6 @@ import { addDays, diffDays, parseIsoDate, toIsoDate } from './timesheet'
 export type DebtInterval = 'weekly' | 'fortnightly' | 'monthly'
 export type DebtKind = 'installment' | 'ongoing' | 'rent'
 
-export const VIRTUAL_RENT_ID = '__virtual_rent__'
 
 export type DebtRecord = {
   id: string
@@ -100,9 +99,9 @@ export function intervalFromCadence(cadence: Cadence): DebtInterval {
   return 'monthly'
 }
 
-export function virtualRentRow(todayIso: string): DebtRecord {
+export function defaultRentRecord(todayIso: string): DebtRecord {
   return {
-    id: VIRTUAL_RENT_ID,
+    id: '__default_rent__',
     name: 'Rent',
     kind: 'rent',
     totalCents: null,
@@ -116,7 +115,7 @@ export function virtualRentRow(todayIso: string): DebtRecord {
 }
 
 export function resolveRent(debts: DebtRecord[], todayIso: string): DebtRecord {
-  return debts.find((d) => d.kind === 'rent') ?? virtualRentRow(todayIso)
+  return debts.find((d) => d.kind === 'rent') ?? defaultRentRecord(todayIso)
 }
 
 export function installmentCents(
@@ -408,7 +407,7 @@ export function buildDebtTable(input: {
   const netCents = estimatedNetCents(periods, jobId, upcomingPayday)
 
   const rent = resolveRent(debts, todayIso)
-  const nonRent = debts.filter((d) => d.kind !== 'rent' && d.id !== VIRTUAL_RENT_ID)
+  const nonRent = debts.filter((d) => d.kind !== 'rent')
 
   const deduct: DebtOccurrence[] = []
   const paidInWindow: DebtOccurrence[] = []

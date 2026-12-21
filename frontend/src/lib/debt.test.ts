@@ -21,6 +21,21 @@ const fortnightlySchedule = {
 
 const fortnightCadence = { every: 2, unit: 'week' as const }
 
+function rentRecord(todayIso: string): DebtRecord {
+  return {
+    id: 'rent',
+    name: 'Rent',
+    kind: 'rent',
+    totalCents: null,
+    installments: null,
+    remaining: null,
+    amountCents: 0,
+    cadence: { every: 1, unit: 'week' },
+    interval: 'weekly',
+    nextDueDate: todayIso,
+  }
+}
+
 function installmentRecord(
   partial: Partial<DebtRecord> & Pick<DebtRecord, 'id' | 'name' | 'nextDueDate'>,
 ): DebtRecord {
@@ -198,6 +213,7 @@ describe('buildDebtTable', () => {
         },
       ],
       debts: [
+        rentRecord('2026-12-10'),
         installmentRecord({
           id: 'd1',
           name: 'Item A',

@@ -156,7 +156,7 @@ export function DebtForm({
   const todayIso = useMemo(() => toIsoDate(startOfDay(new Date())), [])
   const [saving, setSaving] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
-  const [error, setError] = useState<'validation' | 'saveError' | null>(null)
+  const [error, setError] = useState<'validation' | 'nameReserved' | 'saveError' | null>(null)
 
   const recentSections = useMemo(
     () =>
@@ -244,8 +244,8 @@ export function DebtForm({
         })
       } else if (debtKind === 'ongoing') {
         const trimmed = name.trim()
-        if (!trimmed || amount <= 0) {
-          setError('validation')
+        if (!trimmed || amount <= 0 || trimmed.toLowerCase() === 'rent') {
+          setError(trimmed.toLowerCase() === 'rent' ? 'nameReserved' : 'validation')
           return
         }
         await onSave({
@@ -259,8 +259,8 @@ export function DebtForm({
       } else {
         const trimmed = name.trim()
         const inst = Math.max(1, Math.floor(installments))
-        if (!trimmed || total <= 0) {
-          setError('validation')
+        if (!trimmed || total <= 0 || trimmed.toLowerCase() === 'rent') {
+          setError(trimmed.toLowerCase() === 'rent' ? 'nameReserved' : 'validation')
           return
         }
         await onSave({
@@ -369,8 +369,14 @@ export function DebtForm({
           </div>
         ) : null}
 
-        <DatePicker label={t('debt.startDate')} value={startDate} onChange={setStartDate} />
-        <p className="-mt-2 text-xs text-[#71717A]">{t('debt.startDateHint')}</p>
+        <DatePicker
+          label={isRent ? t('debt.rentNextDueDate') : t('debt.startDate')}
+          value={startDate}
+          onChange={setStartDate}
+        />
+        <p className="-mt-2 text-xs text-[#71717A]">
+          {isRent ? t('debt.rentNextDueDateHint') : t('debt.startDateHint')}
+        </p>
 
         <div>
           <span className="mb-2 block text-sm text-[#A1A1AA]">{t('debt.repeatEvery')}</span>

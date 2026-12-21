@@ -35,7 +35,8 @@ function fakeDb(
     }
     chain.insert = (row: Row) => {
       inserted.push({ table, row })
-      tables[table] = [{ id: '11111111-1111-4111-8111-111111111111', ...row }]
+      const full = { id: row.id ?? '11111111-1111-4111-8111-111111111111', ...row }
+      tables[table] = [...(tables[table] ?? []), full]
       return chain
     }
     chain.single = () => done(true)
@@ -422,6 +423,23 @@ describe('debts', () => {
     const { app } = makeApp({
       debts: [
         {
+          id: 'rent1',
+          name: 'Rent',
+          kind: 'rent',
+          total_cents: null,
+          installments: null,
+          remaining: null,
+          amount_cents: 0,
+          every: 1,
+          unit: 'week',
+          due_interval: 'weekly',
+          next_due_date: '2026-12-20',
+          section_name: null,
+          section_color: null,
+          paid_installments: [],
+          created_at: '2026-11-01T00:00:00.000Z',
+        },
+        {
           id: 'd1',
           name: 'Laptop',
           kind: 'installment',
@@ -442,7 +460,8 @@ describe('debts', () => {
     })
     const res = await request(app).get('/api/debts').set(auth)
     expect(res.status).toBe(200)
-    expect(res.body.debts[0]).toMatchObject({
+    const laptop = res.body.debts.find((d: { id: string }) => d.id === 'd1')
+    expect(laptop).toMatchObject({
       id: 'd1',
       name: 'Laptop',
       kind: 'installment',
@@ -523,6 +542,29 @@ describe('debt paid instalments', () => {
 })
 
 describe('debts validation', () => {
+  it('creates default rent on list when missing', async () => {
+    const { app, inserted } = makeApp({ debts: [] })
+    const res = await request(app).get('/api/debts').set(auth)
+    expect(res.status).toBe(200)
+    expect(res.body.debts).toHaveLength(1)
+    expect(res.body.debts[0]).toMatchObject({ kind: 'rent', name: 'Rent', amountCents: 0 })
+    expect(inserted.some((row) => row.table === 'debts')).toBe(true)
+  })
+
+  it('rejects creating rent via POST', async () => {
+    const { app } = makeApp({ debts: [] })
+    const res = await request(app)
+      .post('/api/debts')
+      .set(auth)
+      .send({
+        kind: 'rent',
+        amountCents: 0,
+        nextDueDate: '2026-12-20',
+        cadence: { every: 1, unit: 'week' },
+      })
+    expect(res.status).toBe(400)
+  })
+
   it('400 on a malformed debt body', async () => {
     const { app } = makeApp({ debts: [] })
     const res = await request(app)

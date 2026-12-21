@@ -8,6 +8,7 @@ import { PayDataProvider } from './context/PayDataContext.tsx'
 import { TimesheetProvider } from './context/TimesheetContext.tsx'
 import './i18n'
 import './index.css'
+import { AppErrorBoundary } from '../components/error_boundary.tsx'
 import App from './App.tsx'
 
 const queryClient = new QueryClient({
@@ -22,17 +23,19 @@ const queryClient = new QueryClient({
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <ScrollbarAutohide />
-    <QueryClientProvider client={queryClient}>
-      <BrowserRouter>
-        <AuthProvider>
-          <PayDataProvider>
-            <TimesheetProvider>
-              <App />
-            </TimesheetProvider>
-          </PayDataProvider>
-        </AuthProvider>
-      </BrowserRouter>
-    </QueryClientProvider>
+    <AppErrorBoundary>
+      <ScrollbarAutohide />
+      <QueryClientProvider client={queryClient}>
+        <BrowserRouter>
+          <AuthProvider>
+            <PayDataProvider>
+              <TimesheetProvider>
+                <App />
+              </TimesheetProvider>
+            </PayDataProvider>
+          </AuthProvider>
+        </BrowserRouter>
+      </QueryClientProvider>
+    </AppErrorBoundary>
   </StrictMode>,
 )
