@@ -227,4 +227,27 @@ describe('buildDebtTable', () => {
     expect(table.upcomingPayday).toBe('2026-12-14')
     expect(table.remainingCents).toBe(90_000 - 25_000)
   })
+
+  it('shows one rent row even when weekly rent falls twice in a fortnight', () => {
+    const table = buildDebtTable({
+      jobId: 'j1',
+      schedule: {
+        scheduleStart: '2026-12-09',
+        payDate: '2026-12-23',
+        payCycle: 'fortnightly',
+      },
+      jobName: 'Fast food',
+      todayIso: '2026-12-21',
+      periods: [],
+      debts: [
+        {
+          ...rentRecord('2026-12-21'),
+          amountCents: 0,
+          nextDueDate: '2026-12-21',
+        },
+      ],
+    })
+    const rentRows = table.rows.filter((row) => row.kind === 'debt' && row.occurrence.kind === 'rent')
+    expect(rentRows).toHaveLength(1)
+  })
 })

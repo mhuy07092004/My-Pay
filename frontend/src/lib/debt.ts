@@ -429,9 +429,18 @@ export function buildDebtTable(input: {
       kind: 'rent',
     })
   } else {
-    deduct.push(...rentHits)
+    deduct.push({
+      ...rentHits[0],
+      amountCents: rentHits.reduce((sum, hit) => sum + hit.amountCents, 0),
+    })
   }
-  paidInWindow.push(...paidOccurrencesInRange(rent, upcomingPayday, nextPay))
+  const paidRent = paidOccurrencesInRange(rent, upcomingPayday, nextPay)
+  if (paidRent.length > 0) {
+    paidInWindow.push({
+      ...paidRent[0],
+      amountCents: paidRent.reduce((sum, hit) => sum + hit.amountCents, 0),
+    })
+  }
 
   for (const debt of nonRent) {
     deduct.push(...occurrencesInRange(debt, upcomingPayday, nextPay, todayIso))
