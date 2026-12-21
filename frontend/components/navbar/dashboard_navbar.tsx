@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { NavLink, useNavigate } from 'react-router-dom'
+import { NavLink, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../src/context/AuthContext'
 import { LanguageSwitchButton } from '../button/swtich_button'
@@ -92,9 +92,11 @@ const sidebarItemClassName = (isActive: boolean) =>
       : 'text-[#E4E4E7] hover:bg-[#1E1E1E]'
   }`
 
-const tabItemClassName = ({ isActive }: { isActive: boolean }) =>
-  `flex min-h-14 flex-col items-center justify-center gap-1 text-[11px] transition-colors ${
-    isActive ? 'font-semibold text-[#C8E664]' : 'text-[#A1A1AA]'
+const mobileMenuItemClassName = (isActive: boolean) =>
+  `flex min-h-11 items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition-colors ${
+    isActive
+      ? 'bg-[#2A3018] font-semibold text-[#C8E664]'
+      : 'text-[#E4E4E7] hover:bg-[#27272A]'
   }`
 
 function useLogout() {
@@ -234,17 +236,86 @@ function MobileTopBar() {
   )
 }
 
-function MobileTabBar() {
+function MobileNavFab() {
   const { t } = useTranslation()
+  const location = useLocation()
+  const [open, setOpen] = useState(false)
+  const ref = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    setOpen(false)
+  }, [location.pathname])
+
+  useEffect(() => {
+    if (!open) return
+    function onDown(e: MouseEvent | TouchEvent) {
+      if (!ref.current?.contains(e.target as Node)) setOpen(false)
+    }
+    function onKey(e: KeyboardEvent) {
+      if (e.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('touchstart', onDown)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('touchstart', onDown)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-7 border-t border-[#27272A] bg-[#09090B]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur md:hidden">
-      {navItems.map(({ key, labelKey }) => (
-        <NavLink key={key} to={navPaths[key]} end={key === 'home'} className={tabItemClassName}>
-          {icons[key]}
-          <span className="max-w-full truncate px-0.5">{t(labelKey)}</span>
-        </NavLink>
-      ))}
-    </nav>
+    <div
+      ref={ref}
+      className="fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-50 md:hidden"
+    >
+      {open ? (
+        <>
+          <button
+            type="button"
+            tabIndex={-1}
+            aria-hidden
+            className="fixed inset-0 -z-10 bg-black/50 backdrop-blur-[2px]"
+            onClick={() => setOpen(false)}
+          />
+          <nav
+            aria-label={t('nav.toggleMenu')}
+            className="absolute right-0 bottom-full mb-3 w-[min(17.5rem,calc(100vw-2rem))] rounded-2xl border border-[#27272A] bg-[#18181B] p-2 shadow-2xl"
+          >
+            {navItems.map(({ key, labelKey }) => (
+              <NavLink
+                key={key}
+                to={navPaths[key]}
+                end={key === 'home'}
+                className={({ isActive }) => mobileMenuItemClassName(isActive)}
+                onClick={() => setOpen(false)}
+              >
+                <span className="shrink-0 [&_svg]:h-5 [&_svg]:w-5">{icons[key]}</span>
+                <span className="truncate">{t(labelKey)}</span>
+              </NavLink>
+            ))}
+          </nav>
+        </>
+      ) : null}
+      <button
+        type="button"
+        aria-expanded={open}
+        aria-haspopup="menu"
+        aria-label={t('nav.toggleMenu')}
+        onClick={() => setOpen((v) => !v)}
+        className="flex h-14 w-14 items-center justify-center rounded-full bg-[#C8E664] text-[#121212] shadow-[0_8px_24px_rgba(0,0,0,0.45)] transition-transform active:scale-95 focus-visible:ring-2 focus-visible:ring-[#C8E664] focus-visible:ring-offset-2 focus-visible:ring-offset-[#18181B] focus-visible:outline-none"
+      >
+        {open ? (
+          <svg {...iconProps} strokeWidth={2}>
+            <path d="M6 6l12 12M18 6L6 18" />
+          </svg>
+        ) : (
+          <svg {...iconProps} strokeWidth={2}>
+            <path d="M5 7h14M5 12h14M5 17h14" />
+          </svg>
+        )}
+      </button>
+    </div>
   )
 }
 
@@ -253,7 +324,7 @@ export function DashboardNavbar() {
     <>
       <DashboardSidebar />
       <MobileTopBar />
-      <MobileTabBar />
+      <MobileNavFab />
     </>
   )
 }
