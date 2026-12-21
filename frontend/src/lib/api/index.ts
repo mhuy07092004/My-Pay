@@ -112,14 +112,15 @@ export async function setPrimaryJob(id: string): Promise<SavedRate> {
 }
 
 export async function getAwardRate(
+  award: string,
   status: string,
   level: string,
   age: number,
 ): Promise<SavedRate['pay']> {
   const { rate } = await api<{ rate: RateSnapshot }>(
-    `/award-rates?status=${status}&level=${level}&age=${age}`,
+    `/award-rates?award=${award}&status=${status}&level=${level}&age=${age}`,
   )
-  return savedRateFromJob({
+  const pay = savedRateFromJob({
     id: '',
     name: '',
     kind: 'preset',
@@ -132,6 +133,8 @@ export async function getAwardRate(
     payDate: '',
     rate,
   }).pay
+  // Awards with no published penalty for a window come back as 0: leave that window at the ordinary rate.
+  return { ...pay, bands: pay.bands.filter((band) => band.rate > 0) }
 }
 
 /* ------------------------------------------------------------------ periods */

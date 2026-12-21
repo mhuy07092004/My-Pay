@@ -625,7 +625,14 @@
       "adjust": "Điều chỉnh",
       "rate": "Mức lương",
       "custom": "Tùy chỉnh",
-      "fastFood": "Ngành Thức ăn nhanh",
+      "fastFood": "Fastfood Industry Award (MA000003)",
+      "award": {
+        "MA000003": "Fastfood Industry Award (MA000003)",
+        "MA000009": "Hospitality Industry Award (MA000009)",
+        "MA000119": "Restaurant Industry Award (MA000119)"
+      },
+      "introductory": "Introductory",
+      "noAwardData": "Chưa có mức lương cho award này. Hãy chọn Tùy chỉnh để nhập tay.",
       "name": "Tên mức lương",
       "namePlaceholder": "vd. Quán cà phê",
       "status": "Trạng thái",

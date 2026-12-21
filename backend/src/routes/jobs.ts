@@ -6,6 +6,8 @@ import { jobFromRow, rateFromRow, rateToColumns } from '../mappers'
 
 const cents = z.number().int().min(0).max(1_000_000)
 
+const AWARD_CODES = ['MA000003', 'MA000009', 'MA000119'] as const
+
 const bandInput = z.object({
   id: z.string().trim().min(1).max(40),
   name: z.string().trim().min(1).max(80),
@@ -33,6 +35,7 @@ export const rateInput = z.object({
 const jobInput = z.object({
   name: z.string().trim().min(1).max(80),
   kind: z.enum(['preset', 'custom']),
+  award: z.enum(AWARD_CODES).default('MA000003'),
   status: z.string().max(20).default(''),
   level: z.string().max(5).default(''),
   age: z.string().max(5).default(''),
@@ -50,6 +53,7 @@ function jobColumns(body: z.infer<typeof jobInput>) {
   return {
     name: body.name,
     kind: body.kind,
+    award: body.award,
     status: body.status,
     level: body.level,
     age: body.age,
@@ -215,18 +219,21 @@ export function jobsRouter(): Router {
   router.get('/award-rates', async (req, res) => {
     const q = z
       .object({
+        award: z.enum(AWARD_CODES).default('MA000003'),
         status: z.enum(['fullTime', 'partTime', 'casual']),
-        level: z.coerce.number().int().min(1).max(3),
+        level: z.coerce.number().int().min(0).max(6),
         age: z.coerce.number().int().min(10).max(120),
       })
       .parse(req.query)
+    // Fast Food keeps its original level range (1-3).
+    if (q.award === 'MA000003' && (q.level < 1 || q.level > 3)) throw new AppError(400, 'invalid')
     const age = Math.min(Math.max(q.age, 15), 21)
     const today = new Date().toISOString().slice(0, 10)
     const rows = check(
       await req.db!
         .from('award_rates')
         .select('*')
-        .eq('award', 'MA000003')
+        .eq('award', q.award)
         .eq('status', q.status)
         .eq('level', q.level)
         .eq('age', age)

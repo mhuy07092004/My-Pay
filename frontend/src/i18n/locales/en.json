@@ -626,7 +626,14 @@
       "adjust": "Adjust",
       "rate": "Rate",
       "custom": "Custom",
-      "fastFood": "Fast Food Industry",
+      "fastFood": "Fastfood Industry Award (MA000003)",
+      "award": {
+        "MA000003": "Fastfood Industry Award (MA000003)",
+        "MA000009": "Hospitality Industry Award (MA000009)",
+        "MA000119": "Restaurant Industry Award (MA000119)"
+      },
+      "introductory": "Introductory",
+      "noAwardData": "No rates are available for this award yet. Choose Custom to enter rates manually.",
       "name": "Rate name",
       "namePlaceholder": "e.g. My Cafe",
       "status": "Status",

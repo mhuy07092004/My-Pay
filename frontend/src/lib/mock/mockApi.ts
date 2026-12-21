@@ -121,6 +121,7 @@ type Store = {
 type JobBody = {
   name: string
   kind: 'preset' | 'custom'
+  award: string
   status: string
   level: string
   age: string
@@ -478,6 +479,7 @@ function readJobBody(body: unknown): JobBody {
   return {
     name: body.name.trim(),
     kind: body.kind,
+    award: typeof body.award === 'string' ? body.award : 'MA000003',
     status: typeof body.status === 'string' ? body.status : '',
     level: typeof body.level === 'string' ? body.level : '',
     age: typeof body.age === 'string' ? body.age : '',
@@ -917,6 +919,7 @@ function dispatch(
       id: crypto.randomUUID(),
       name: body.name,
       kind: body.kind,
+      award: body.award,
       status: body.status,
       level: body.level,
       age: body.age,
@@ -952,6 +955,7 @@ function dispatch(
     const body = readJobBody(options.body)
     job.name = body.name
     job.kind = body.kind
+    job.award = body.award
     job.status = body.status
     job.level = body.level
     job.age = body.age
@@ -980,6 +984,8 @@ function dispatch(
   }
 
   if (pathname === '/award-rates' && method === 'GET') {
+    // Demo mode only ships the Fast Food table.
+    if ((query.get('award') ?? 'MA000003') !== 'MA000003') fail(404, 'not_found')
     const status = query.get('status')
     const level = Number(query.get('level'))
     const age = Math.min(Math.max(Number(query.get('age')), 15), 21)

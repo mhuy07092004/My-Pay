@@ -55,7 +55,7 @@ Tax is computed with the **ATO PAYG withholding formulas** (Schedule 1, NAT 1004
 
 - 🕒 **Shift tracking**: check-in, check-out, unpaid break, up to 2 shifts per day, shifts that cross midnight.
 - 💼 **Multiple jobs**: each job has its own rate, and tax is calculated per job. Only one job can claim the tax-free threshold.
-- 🍔 **Award presets**: Fast Food Industry Award (MA000003) by status, level (1–3) and age, covering ordinary, Saturday, Sunday, public holiday and overtime rates.
+- 🍔 **Award presets**: Fastfood Industry Award (MA000003, levels 1–3), Hospitality Industry Award (MA000009) and Restaurant Industry Award (MA000119) (Introductory + levels 1–6), by status and age. Presets only prefill the form; every rate stays editable.
 - ✍️ **Custom rates**: use your own hourly rates instead of presets.
 - 🎉 **Public holidays and overtime**: per-shift public holiday flag and overtime hours.
 - 🧮 **PAYG withholding engine**: scales 1, 2, 3, 5, 6, weekly, fortnightly and monthly cycles, study/training loans, tax offsets, half-up rounding on integer cents.
@@ -338,7 +338,7 @@ Thuế được tính theo **công thức PAYG withholding của ATO** (Schedule
 
 - 🕒 **Theo dõi ca làm**: check-in, check-out, break không lương, tối đa 2 ca mỗi ngày, hỗ trợ ca qua nửa đêm.
 - 💼 **Nhiều job**: mỗi job có rate riêng, thuế tính riêng từng job. Chỉ một job được claim tax-free threshold.
-- 🍔 **Preset theo Award**: Fast Food Industry Award (MA000003) theo status, level (1–3) và tuổi, gồm ordinary, thứ bảy, chủ nhật, ngày lễ và overtime.
+- 🍔 **Preset theo Award**: Fastfood Industry Award (MA000003, level 1–3), Hospitality Industry Award (MA000009) và Restaurant Industry Award (MA000119) (Introductory + level 1–6), theo status và tuổi. Preset chỉ điền sẵn vào form, mọi mức vẫn chỉnh sửa được.
 - ✍️ **Rate tùy chỉnh**: tự nhập đơn giá thay vì dùng preset.
 - 🎉 **Ngày lễ và overtime**: đánh dấu public holiday và số giờ overtime cho từng ca.
 - 🧮 **Engine PAYG withholding**: scale 1, 2, 3, 5, 6, kỳ lương weekly, fortnightly, monthly, study/training loan, tax offset, tiền tính bằng cent và làm tròn half-up.

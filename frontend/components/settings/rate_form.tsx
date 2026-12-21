@@ -10,11 +10,13 @@ import {
   CUSTOM_ID,
   EMPTY_PAY,
   findBandOverlaps,
+  AWARD_CODES,
+  DEFAULT_AWARD,
   hasBandOverlaps,
-  LEVEL_OPTIONS,
+  isAwardCode,
+  LEVELS_BY_AWARD,
   newBandId,
   overlappingDaysForBand,
-  PRESET_ID,
   STATUS_OPTIONS,
   type PayRates,
   type RateBandForm,
@@ -59,7 +61,7 @@ export function RateForm({ initial, onConfirm, onCancel }: RateFormProps) {
   const { periods } = useTimesheet()
   const defaults = defaultSchedule()
   const [rateId, setRateId] = useState(
-    initial?.kind === 'custom' ? CUSTOM_ID : PRESET_ID,
+    initial?.kind === 'custom' ? CUSTOM_ID : isAwardCode(initial?.award) ? initial.award : DEFAULT_AWARD,
   )
   const [customName, setCustomName] = useState(initial?.name ?? '')
   const [status, setStatus] = useState(initial?.status ?? '')
@@ -87,11 +89,13 @@ export function RateForm({ initial, onConfirm, onCancel }: RateFormProps) {
   const lookup = useRef(0)
 
   const isCustom = rateId === CUSTOM_ID
+  const awardCode = isAwardCode(rateId) ? rateId : DEFAULT_AWARD
+  const levelOptions = LEVELS_BY_AWARD[awardCode]
 
-  function recompute(s: string, l: string, a: string) {
+  function recompute(s: string, l: string, a: string, award: string = rateId) {
     const ticket = ++lookup.current
-    if (s && l && a) {
-      getAwardRate(s, l, Number(a))
+    if (s && l && a && isAwardCode(award)) {
+      getAwardRate(award, s, l, Number(a))
         .then((next) => {
           if (ticket === lookup.current) setPay(next)
         })
@@ -107,7 +111,11 @@ export function RateForm({ initial, onConfirm, onCancel }: RateFormProps) {
     setRateId(id)
     lookup.current++
     setPay(EMPTY_PAY)
-    if (id === PRESET_ID) recompute(status, level, age)
+    if (isAwardCode(id)) {
+      const nextLevel = LEVELS_BY_AWARD[id].includes(level) ? level : ''
+      setLevel(nextLevel)
+      recompute(status, nextLevel, age, id)
+    }
   }
 
   const setOt = (key: keyof PayRates['overtime'], v: number) =>
@@ -141,7 +149,8 @@ export function RateForm({ initial, onConfirm, onCancel }: RateFormProps) {
     }))
   }
 
-  const name = customName.trim() || (isCustom ? '' : t('settings.rates.fastFood'))
+  const awardLabel = t(`settings.rates.award.${awardCode}`)
+  const name = customName.trim() || (isCustom ? '' : awardLabel)
   const bandOverlaps = useMemo(() => findBandOverlaps(pay.bands), [pay.bands])
   const bandsOk = !hasBandOverlaps(pay.bands)
   const schedule = { payCycle, startDate: scheduleStart, payDate }
@@ -174,6 +183,7 @@ export function RateForm({ initial, onConfirm, onCancel }: RateFormProps) {
         pay,
         overtimeEnabled: overtime,
         kind: isCustom ? 'custom' : 'preset',
+        award: isCustom ? DEFAULT_AWARD : awardCode,
         status,
         level,
         age,
@@ -198,14 +208,14 @@ export function RateForm({ initial, onConfirm, onCancel }: RateFormProps) {
           label={t('settings.rates.rate')}
           value={rateId}
           options={[
-            { value: PRESET_ID, label: t('settings.rates.fastFood') },
+            ...AWARD_CODES.map((code) => ({ value: code, label: t(`settings.rates.award.${code}`) })),
             { value: CUSTOM_ID, label: t('settings.rates.custom') },
           ]}
           onChange={changeRate}
         />
         <TextInput
           label={t('settings.rates.name')}
-          placeholder={isCustom ? t('settings.rates.namePlaceholder') : t('settings.rates.fastFood')}
+          placeholder={isCustom ? t('settings.rates.namePlaceholder') : awardLabel}
           value={customName}
           onChange={(e) => setCustomName(e.target.value)}
         />
@@ -231,7 +241,10 @@ export function RateForm({ initial, onConfirm, onCancel }: RateFormProps) {
               value={level}
               options={[
                 ...pick,
-                ...LEVEL_OPTIONS.map((l) => ({ value: l, label: l })),
+                ...levelOptions.map((l) => ({
+                  value: l,
+                  label: l === '0' ? t('settings.rates.introductory') : l,
+                })),
               ]}
               onChange={(v) => {
                 setLevel(v)
@@ -251,6 +264,9 @@ export function RateForm({ initial, onConfirm, onCancel }: RateFormProps) {
           </>
         )}
       </div>
+      {!isCustom && levelOptions.length === 0 ? (
+        <p className="mt-2 text-xs text-[#FCD34D]">{t('settings.rates.noAwardData')}</p>
+      ) : null}
 
       <h3 className="mt-6 text-sm font-semibold text-[#A1A1AA]">
         {t('settings.rates.ordinary')}

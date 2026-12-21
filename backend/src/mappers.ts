@@ -47,6 +47,7 @@ export type JobDto = {
   id: string
   name: string
   kind: 'preset' | 'custom'
+  award: string
   status: string
   level: string
   age: string
@@ -147,6 +148,7 @@ export function jobFromRow(row: Row): JobDto {
     id: row.id,
     name: row.name,
     kind: row.kind,
+    award: row.award ?? 'MA000003',
     status: row.status,
     level: row.level,
     age: row.age,

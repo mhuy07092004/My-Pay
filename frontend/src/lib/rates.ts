@@ -11,6 +11,23 @@ export type Status = 'fullTime' | 'partTime' | 'casual'
 export const STATUS_OPTIONS: Status[] = ['fullTime', 'partTime', 'casual']
 export const LEVEL_OPTIONS = ['1', '2', '3'] as const
 
+export const AWARD_CODES = ['MA000003', 'MA000009', 'MA000119'] as const
+export type AwardCode = (typeof AWARD_CODES)[number]
+export const DEFAULT_AWARD: AwardCode = 'MA000003'
+
+const HOSPITALITY_LEVELS = ['0', '1', '2', '3', '4', '5', '6'] as const
+
+/** Levels offered per award. '0' = Introductory. */
+export const LEVELS_BY_AWARD: Record<AwardCode, readonly string[]> = {
+  MA000003: LEVEL_OPTIONS,
+  MA000009: HOSPITALITY_LEVELS,
+  MA000119: HOSPITALITY_LEVELS,
+}
+
+export function isAwardCode(value: unknown): value is AwardCode {
+  return typeof value === 'string' && (AWARD_CODES as readonly string[]).includes(value)
+}
+
 export type RateBandForm = {
   id: string
   name: string
@@ -40,6 +57,7 @@ export type SavedRate = {
   pay: PayRates
   overtimeEnabled: boolean
   kind: 'preset' | 'custom'
+  award?: string
   status: string
   level: string
   age: string
@@ -53,7 +71,6 @@ export type SavedRate = {
 
 type PayCycle = 'weekly' | 'fortnightly'
 
-export const PRESET_ID = 'fast-food'
 export const CUSTOM_ID = 'custom'
 
 export const EMPTY_PAY: PayRates = {
@@ -122,6 +139,7 @@ export type JobDto = {
   id: string
   name: string
   kind: 'preset' | 'custom'
+  award?: string
   status: string
   level: string
   age: string
@@ -141,6 +159,7 @@ export function savedRateFromJob(job: JobDto): SavedRate {
     pay: payFromSnapshot(job.rate),
     overtimeEnabled: job.rate.overtimeEnabled,
     kind: job.kind,
+    award: job.award ?? DEFAULT_AWARD,
     status: job.status,
     level: job.level,
     age: job.age,
@@ -201,6 +220,7 @@ export function jobBodyFromRate(rate: Omit<SavedRate, 'id'>) {
   return {
     name: rate.name,
     kind: rate.kind,
+    award: isAwardCode(rate.award) ? rate.award : DEFAULT_AWARD,
     status: rate.status,
     level: rate.level,
     age: rate.age,
