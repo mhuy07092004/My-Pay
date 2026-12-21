@@ -1,5 +1,5 @@
 // Generates supabase/migrations/0020_ma000009_award_rates.sql — Hospitality MA000009 only.
-// Does not touch MA000003 seed data. Casual penalties use additive loading (150/175/250%, OT 175/225%).
+// Does not touch MA000003 seed data. Casual L1–3 penalties: single additive mult on permanent base.
 import { writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
@@ -12,7 +12,7 @@ const BASE = [25.74, 26.44, 27.08, 27.97, 29.45, 31.3, 32.13]
 /** Published adult casual ordinary (includes 25% loading). */
 const CASUAL_ORDINARY = [32.18, 33.05, 33.85, 34.96, 36.81, 39.13, 40.16]
 
-/** Adult permanent penalties $ — levels 1–6 from scraped table §3; level 0 derived. */
+/** Adult permanent penalties $ — levels 1–6 from scraped table §3. Level 0: none in dataset. */
 const ADULT_PERM = {
   1: { night1: 30.41, sat: 33.05, sun: 39.66, ph: 59.49, ot1: 39.66, ot2: 52.88 },
   2: { night1: 31.14, sat: 33.85, sun: 40.62, ph: 60.93, ot1: 40.62, ot2: 54.16 },
@@ -41,7 +41,7 @@ const PERM_MULT = {
   ot2: 2.0,
 }
 
-/** Additive casual penalties on permanent base (not compound on casual ordinary). */
+/** Casual L1–3 only: additive on permanent base (night1 = 115% + 25% loading). */
 const CASUAL_MULT = {
   night1: 1.4,
   sat: 1.5,
@@ -51,8 +51,17 @@ const CASUAL_MULT = {
   ot2: 2.25,
 }
 
+const NULL_PEN = {
+  night1: null,
+  sat: null,
+  sun: null,
+  ph: null,
+  ot1: null,
+  ot2: null,
+}
+
 function round2(n) {
-  return Math.round(n * 100) / 100
+  return Math.round((n + 1e-9) * 100) / 100
 }
 
 function toCents(dollars) {
@@ -60,9 +69,10 @@ function toCents(dollars) {
 }
 
 function permPenalties(level, age) {
+  if (level === 0) return { ...NULL_PEN }
   const pct = JUNIOR_PCT[age]
   const b = BASE[level]
-  if (age === 21 && level >= 1 && ADULT_PERM[level]) {
+  if (age === 21 && ADULT_PERM[level]) {
     const p = ADULT_PERM[level]
     return {
       night1: toCents(p.night1),
@@ -88,21 +98,26 @@ function casualRates(level, age) {
   const b = BASE[level]
   const weekday =
     age === 21 ? toCents(CASUAL_ORDINARY[level]) : toCents(b * pct * 1.25)
-  const mult = CASUAL_MULT
+  if (level === 0 || level >= 4) {
+    return { weekday, ...NULL_PEN }
+  }
   return {
     weekday,
-    night1: toCents(b * pct * mult.night1),
-    sat: toCents(b * pct * mult.sat),
-    sun: toCents(b * pct * mult.sun),
-    ph: toCents(b * pct * mult.ph),
-    ot1: toCents(b * pct * mult.ot1),
-    ot2: toCents(b * pct * mult.ot2),
+    night1: toCents(b * pct * CASUAL_MULT.night1),
+    sat: toCents(b * pct * CASUAL_MULT.sat),
+    sun: toCents(b * pct * CASUAL_MULT.sun),
+    ph: toCents(b * pct * CASUAL_MULT.ph),
+    ot1: toCents(b * pct * CASUAL_MULT.ot1),
+    ot2: toCents(b * pct * CASUAL_MULT.ot2),
   }
 }
 
 function permanentWeekday(level, age) {
-  const pct = JUNIOR_PCT[age]
-  return toCents(BASE[level] * pct)
+  return toCents(BASE[level] * JUNIOR_PCT[age])
+}
+
+function sqlCents(v) {
+  return v === null ? 'null' : v
 }
 
 const rows = []
@@ -113,14 +128,7 @@ for (const status of ['fullTime', 'partTime', 'casual']) {
       if (status === 'casual') {
         const c = casualRates(level, age)
         wd = c.weekday
-        pen = {
-          night1: c.night1,
-          sat: c.sat,
-          sun: c.sun,
-          ph: c.ph,
-          ot1: c.ot1,
-          ot2: c.ot2,
-        }
+        pen = c
       } else {
         wd = permanentWeekday(level, age)
         pen = permPenalties(level, age)
@@ -131,13 +139,13 @@ for (const status of ['fullTime', 'partTime', 'casual']) {
         level,
         age,
         wd,
-        pen.night1,
+        sqlCents(pen.night1),
         'null',
-        pen.sat,
-        pen.sun,
-        pen.ph,
-        pen.ot1,
-        pen.ot2,
+        sqlCents(pen.sat),
+        sqlCents(pen.sun),
+        sqlCents(pen.ph),
+        sqlCents(pen.ot1),
+        sqlCents(pen.ot2),
         'null',
         'null',
         EFF,
@@ -153,6 +161,12 @@ alter table public.award_rates drop constraint if exists award_rates_level_check
 alter table public.award_rates
   add constraint award_rates_level_check check (level between 0 and 6);
 
+alter table public.award_rates alter column night1_cents drop not null;
+alter table public.award_rates alter column saturday_cents drop not null;
+alter table public.award_rates alter column sunday_cents drop not null;
+alter table public.award_rates alter column public_holiday_cents drop not null;
+alter table public.award_rates alter column ot_first2_cents drop not null;
+alter table public.award_rates alter column ot_after2_cents drop not null;
 alter table public.award_rates alter column night2_cents drop not null;
 alter table public.award_rates alter column ot_sunday_cents drop not null;
 alter table public.award_rates alter column ot_public_holiday_cents drop not null;
@@ -171,12 +185,3 @@ const out = fileURLToPath(
 )
 writeFileSync(out, alter + '\n' + insert + '\n')
 console.log('wrote', out, `(${rows.length} rows)`)
-
-// Verification hints for adults
-for (const level of [1, 2, 3]) {
-  const p = permPenalties(level, 21)
-  const c = casualRates(level, 21)
-  console.log(
-    `L${level} adult perm sat ${p.sat}c casual sat ${c.sat}c (expect 3305/3966 for L1)`,
-  )
-}
