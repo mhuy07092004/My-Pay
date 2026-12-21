@@ -96,8 +96,10 @@ const rentPatchInput = z
     amountCents: z.number().int().min(0).max(100_000_000),
     nextDueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
     cadence: cadenceSchema,
+    ...sectionFields,
   })
   .strict()
+  .refine(sectionRefine(), { message: 'section_pair', path: ['sectionName'] })
 
 const RESERVED_DEBT_NAME = 'rent'
 

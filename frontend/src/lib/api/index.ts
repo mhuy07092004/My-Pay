@@ -372,7 +372,6 @@ function debtBodyFromInput(body: DebtInput) {
     amountCents: Math.round(body.amount * 100),
     nextDueDate: body.nextDueDate,
     cadence: body.cadence,
-    ...section,
   }
 }
 

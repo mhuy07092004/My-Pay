@@ -565,6 +565,92 @@ describe('debts validation', () => {
     expect(res.status).toBe(400)
   })
 
+  const rentId = '33333333-3333-4333-8333-333333333333'
+
+  it('patches rent without section fields', async () => {
+    const { app } = makeApp({
+      debts: [
+        {
+          id: rentId,
+          name: 'Rent',
+          kind: 'rent',
+          total_cents: null,
+          installments: null,
+          remaining: null,
+          amount_cents: 0,
+          every: 1,
+          unit: 'week',
+          due_interval: 'weekly',
+          next_due_date: '2026-12-20',
+          section_name: null,
+          section_color: null,
+          paid_installments: [],
+          created_at: '2026-11-01T00:00:00.000Z',
+        },
+      ],
+    })
+    const res = await request(app)
+      .patch(`/api/debts/${rentId}`)
+      .set(auth)
+      .send({
+        kind: 'rent',
+        amountCents: 50_000,
+        nextDueDate: '2026-12-27',
+        cadence: { every: 2, unit: 'week' },
+      })
+    expect(res.status).toBe(200)
+    expect(res.body.debt).toMatchObject({
+      kind: 'rent',
+      amountCents: 50_000,
+      nextDueDate: '2026-12-27',
+      every: 2,
+      unit: 'week',
+      interval: 'fortnightly',
+    })
+  })
+
+  it('patches rent with null section fields', async () => {
+    const { app } = makeApp({
+      debts: [
+        {
+          id: rentId,
+          name: 'Rent',
+          kind: 'rent',
+          total_cents: null,
+          installments: null,
+          remaining: null,
+          amount_cents: 0,
+          every: 1,
+          unit: 'week',
+          due_interval: 'weekly',
+          next_due_date: '2026-12-20',
+          section_name: null,
+          section_color: null,
+          paid_installments: [],
+          created_at: '2026-11-01T00:00:00.000Z',
+        },
+      ],
+    })
+    const res = await request(app)
+      .patch(`/api/debts/${rentId}`)
+      .set(auth)
+      .send({
+        kind: 'rent',
+        amountCents: 25_000,
+        nextDueDate: '2026-12-20',
+        cadence: { every: 1, unit: 'week' },
+        sectionName: null,
+        sectionColor: null,
+      })
+    expect(res.status).toBe(200)
+    expect(res.body.debt).toMatchObject({
+      kind: 'rent',
+      amountCents: 25_000,
+      sectionName: null,
+      sectionColor: null,
+    })
+  })
+
   it('400 on a malformed debt body', async () => {
     const { app } = makeApp({ debts: [] })
     const res = await request(app)

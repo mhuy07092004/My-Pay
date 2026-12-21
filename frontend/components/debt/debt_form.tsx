@@ -275,7 +275,8 @@ export function DebtForm({
         })
       }
       onClose()
-    } catch {
+    } catch (err) {
+      console.error('debt save failed', err)
       setError('saveError')
     } finally {
       setSaving(false)
